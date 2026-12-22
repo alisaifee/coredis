@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from anyio import Event, create_task_group, sleep
 
 from coredis._concurrency import gather
 from coredis.client.basic import Redis
@@ -246,6 +247,66 @@ class TestPipeline:
 
 @targets("redis_basic", "dragonfly", "valkey")
 class TestPipelineConnectionRelease:
+    async def test_watch_requires_pipeline_context(self, client: Redis[str]):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        with pytest.raises(RuntimeError, match="active pipeline context"):
+            async with client.pipeline().watch("a"):
+                pytest.fail("WATCH should require a pipeline context")
+        assert pool.statistics.in_use_connections == in_use
+
+    @pytest.mark.parametrize("watch", [True, False])
+    async def test_concurrent_first_checkout(self, client: Redis[str], monkeypatch, watch):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        get_connection = pool.get_connection
+        checkouts = 0
+
+        async def delayed_checkout():
+            nonlocal checkouts
+            checkouts += 1
+            await sleep(0)  # Let the other task attempt acquisition too.
+            return await get_connection()
+
+        monkeypatch.setattr(pool, "get_connection", delayed_checkout)
+        async with client.pipeline(transaction=False) as pipe:
+            if watch:
+
+                async def watch_key():
+                    async with pipe.watch("a"):
+                        pass
+
+                await gather(watch_key(), watch_key())
+            else:
+                pipe.get("a")
+                await gather(pipe._execute(), pipe._execute())
+        assert checkouts == 1
+        assert pool.statistics.in_use_connections == in_use
+
+    async def test_checkout_after_pipeline_exit(self, client: Redis[str], monkeypatch):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        get_connection = pool.get_connection
+        started, resume = Event(), Event()
+
+        async def delayed_checkout():
+            started.set()
+            await resume.wait()
+            return await get_connection()
+
+        async def watch_key():
+            with pytest.raises(RuntimeError, match="pipeline context"):
+                async with pipe.watch("a"):
+                    pytest.fail("WATCH outlived its pipeline")
+
+        monkeypatch.setattr(pool, "get_connection", delayed_checkout)
+        async with create_task_group() as tasks:
+            async with client.pipeline() as pipe:
+                tasks.start_soon(watch_key)
+                await started.wait()
+            resume.set()
+        assert pool.statistics.in_use_connections == in_use
+
     @pytest.mark.parametrize("transaction", [False, True])
     async def test_pipeline_exit_no_exceptions(self, client: Redis[str], transaction: bool):
         await client.set("a", "0")

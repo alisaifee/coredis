@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any, ClassVar, cast
 
-from anyio import AsyncContextManagerMixin
+from anyio import AsyncContextManagerMixin, Lock
 from deprecated.sphinx import versionchanged
 
 from coredis._telemetry import get_telemetry_provider
@@ -267,6 +267,7 @@ class Pipeline(Client[AnyStr]):
         """
         self.client: Client[AnyStr] = client
         self._connection: BaseConnection | None = None
+        self._connection_lock: Lock | None = None
         self._transaction = transaction
         self._raise_on_error = raise_on_error
         self._watching: bool = False
@@ -279,14 +280,36 @@ class Pipeline(Client[AnyStr]):
 
     @asynccontextmanager
     async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
+        # A fresh lock also identifies this entry if the pipeline is reused.
+        self._connection_lock = Lock()
         try:
             yield self
             await self._execute()
         finally:
-            self._unwatch()
-            if self._connection:
-                self.client.connection_pool.release(self._connection)
-                self._connection = None
+            self._connection_lock = None
+            try:
+                self._unwatch()
+            finally:
+                if self._connection:
+                    self.client.connection_pool.release(self._connection)
+                    self._connection = None
+
+    async def _get_connection(self) -> BaseConnection:
+        lock = self._connection_lock
+        if lock is None:
+            raise RuntimeError("Connection acquisition requires an active pipeline context")
+        if self._connection is not None:
+            return self._connection
+        async with lock:
+            if lock is not self._connection_lock:
+                raise RuntimeError("The pipeline context has exited")
+            if self._connection is None:
+                connection = await self.client.connection_pool.get_connection()
+                if lock is not self._connection_lock:
+                    self.client.connection_pool.release(connection)
+                    raise RuntimeError("The pipeline context has exited")
+                self._connection = connection
+            return self._connection
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}<{self._connection!r}>"
@@ -314,14 +337,15 @@ class Pipeline(Client[AnyStr]):
     @asynccontextmanager
     async def watch(self, *keys: KeyT) -> AsyncGenerator[None]:
         """
+        Must be used inside the pipeline context.
+
         The given keys will be watched for changes within this context and the
         commands stacked within the context will be automatically executed when
         the context exits. On abort, watches are cleared without executing.
         """
         if self.command_stack:
             raise WatchError("Unable to add a watch after pipeline commands have been added")
-        if not self._connection:
-            self._connection = await self.client.connection_pool.get_connection()
+        await self._get_connection()
         await self._immediate_execute_command(
             self.client.create_request(
                 CommandName.WATCH,
@@ -518,11 +542,10 @@ class Pipeline(Client[AnyStr]):
         """
         if not self.command_stack:
             return None
-        if not self._connection:
-            self._connection = await self.client.connection_pool.get_connection()
+        connection = await self._get_connection()
         with get_telemetry_provider().start_span(
             self.command_stack,
-            self._connection,
+            connection,
             self.client.connection_pool,
             name="MULTI" if self._transaction else "PIPELINE",
         ):
@@ -534,7 +557,7 @@ class Pipeline(Client[AnyStr]):
                 exec = self._execute_pipeline
 
             try:
-                return await exec(self._connection, self.command_stack)
+                return await exec(connection, self.command_stack)
             except (ConnectionError, TimeoutError) as e:
                 if self._watching:
                     raise WatchError(
