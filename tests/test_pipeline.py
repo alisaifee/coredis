@@ -26,6 +26,33 @@ class TestPipeline:
             with pytest.raises(RuntimeError, match="Pipeline results are not available"):
                 _ = pipe.results
 
+    async def test_pipeline_positional_timeout(self, client: Redis[str]):
+        pipe = Pipeline(client, True, True, 5.0)
+        assert pipe.timeout == 5.0
+
+    async def test_pipeline_reuse(self, client: Redis[str]):
+        async with client.pipeline() as pipe:
+            pipe.incr("counter")
+
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe:
+                pass
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            pipe.incr("counter")
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe.watch("counter"):
+                pass
+        assert pipe.results == (1,)
+
+    async def test_pipeline_reuse_after_abort(self, client: Redis[str]):
+        pipe = client.pipeline(watches=["counter"])
+        with pytest.raises(ValueError):
+            async with pipe:
+                raise ValueError
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe:
+                pass
+
     async def test_empty_pipeline(self, client):
         async with client.pipeline():
             pass
@@ -222,9 +249,7 @@ class TestPipeline:
             after = pipe.get("a")
         assert await after == "1"
 
-    async def test_watch_context_manager_releases_connection_on_error(
-        self, client: Redis[str]
-    ):
+    async def test_watch_context_manager_releases_connection_on_error(self, client: Redis[str]):
         await client.set("a", "0")
         in_use = client.connection_pool.statistics.in_use_connections
         with pytest.raises(RuntimeError, match="after watch"):
@@ -235,9 +260,7 @@ class TestPipeline:
         assert client.connection_pool.statistics.in_use_connections == in_use
         assert await client.get("a") == "1"
 
-    async def test_watch_context_manager_rejects_watch_after_commands(
-        self, client: Redis[str]
-    ):
+    async def test_watch_context_manager_rejects_watch_after_commands(self, client: Redis[str]):
         await client.set("a", "0")
         with pytest.raises(WatchError, match="after pipeline commands"):
             async with client.pipeline() as pipe:

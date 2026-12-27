@@ -305,8 +305,9 @@ class Pipeline(Client[AnyStr]):
         client: Client[AnyStr],
         transaction: bool | None,
         raise_on_error: bool = True,
-        watches: Parameters[KeyT] | None = None,
         timeout: float | None = None,
+        *,
+        watches: Parameters[KeyT] | None = None,
     ) -> None:
         """
         :param transaction: Whether to wrap the commands in the pipeline in a ``MULTI``, ``EXEC``
@@ -341,6 +342,7 @@ class Pipeline(Client[AnyStr]):
 
     @asynccontextmanager
     async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
+        self._ensure_not_complete()
         async with self._client:
             # Clear initial watches so watch() only rejects nested calls.
             watches = self._watches
@@ -355,6 +357,10 @@ class Pipeline(Client[AnyStr]):
             finally:
                 self._complete = True
 
+    def _ensure_not_complete(self) -> None:
+        if self._complete:
+            raise RuntimeError("Pipelines cannot be reused")
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}<{self._client.connection!r}>"
 
@@ -368,6 +374,7 @@ class Pipeline(Client[AnyStr]):
         """
         :meta private:
         """
+        self._ensure_not_complete()
         command = PipelineCommandRequest(
             name,
             *arguments,
@@ -423,6 +430,7 @@ class Pipeline(Client[AnyStr]):
         .. deprecated:: 6.0
            Prefer passing ``watches`` to :meth:`coredis.Redis.pipeline` instead.
         """
+        self._ensure_not_complete()
         if self.command_stack:
             raise WatchError("Unable to add a watch after pipeline commands have been added")
         if self._watches:

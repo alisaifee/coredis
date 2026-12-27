@@ -1108,7 +1108,7 @@ class Redis(Client[AnyStr]):
         """
         from coredis.patterns.pipeline import Pipeline
 
-        return Pipeline[AnyStr](self, transaction, raise_on_error, watches, timeout)
+        return Pipeline[AnyStr](self, transaction, raise_on_error, timeout, watches=watches)
 
     def lock(
         self,
