@@ -342,11 +342,7 @@ class Pipeline(Client[AnyStr]):
     @asynccontextmanager
     async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
         async with self._client:
-            # Hand the constructor-supplied watches to watch() so the
-            # WATCH / EXEC / UNWATCH lifecycle lives in a single place. _watches
-            # is cleared before entering so watch()'s "already watching" guard
-            # does not reject the pipeline's own initial watch; the guard still
-            # blocks a nested watch() called inside the pipeline body.
+            # Clear initial watches so watch() only rejects nested calls.
             watches = self._watches
             self._watches = None
             try:
@@ -437,9 +433,7 @@ class Pipeline(Client[AnyStr]):
             yield
             await self._execute()
         finally:
-            # Always clear the stack (even when the transaction aborts) so the
-            # pipeline context exit does not re-execute the commands that were
-            # just run or discarded when leaving the watch block.
+            # Prevent pipeline exit from replaying executed or discarded commands.
             self.command_stack.clear()
             self._unwatch()
             self._watches = None

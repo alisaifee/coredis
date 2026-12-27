@@ -248,9 +248,6 @@ class TestPipeline:
     async def test_watch_context_manager_rejects_nested_watch_in_watches_pipeline(
         self, client: Redis[str]
     ):
-        # A pipeline created with watches= must not allow a nested watch() call;
-        # watch()'s "already watching" guard rejects it, and the pinned
-        # connection is still released on the way out.
         await client.set("a", "0")
         in_use = client.connection_pool.statistics.in_use_connections
         with pytest.raises(WatchError, match="already watches keys"):
@@ -260,7 +257,6 @@ class TestPipeline:
         assert client.connection_pool.statistics.in_use_connections == in_use
 
     async def test_pipeline_restored_public_attributes(self, client: Redis[str]):
-        # timeout / type_adapter / cache are part of the pre-6.x public surface
         pipe = client.pipeline()
         assert pipe.timeout is None
         assert pipe.type_adapter is client.type_adapter
