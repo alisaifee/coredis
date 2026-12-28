@@ -113,7 +113,7 @@ class Library(Generic[AnyStr]):
 
         self._functions.clear()
         if isinstance(self.client, (Pipeline, ClusterPipeline)):
-            redis_client = self.client.client
+            redis_client: coredis.client.Client[Any] = self.client.client
         else:
             redis_client = self.client
         library = (await redis_client.function_list(self.name)).get(self.name)
