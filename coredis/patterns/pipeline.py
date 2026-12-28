@@ -385,6 +385,32 @@ class Pipeline(Client[AnyStr]):
         self.command_stack.append(command)
         return command
 
+    @asynccontextmanager
+    async def watch(self, *keys: KeyT) -> AsyncGenerator[None]:
+        """
+        The given keys will be watched for changes within this context and the
+        commands stacked within the context will be automatically executed when
+        the context exits. On abort, watches are cleared without executing.
+
+        .. deprecated:: 6.0
+           Prefer passing ``watches`` to :meth:`coredis.Redis.pipeline` instead.
+        """
+        self._ensure_not_complete()
+        if self.command_stack:
+            raise WatchError("Unable to add a watch after pipeline commands have been added")
+        if self._watches:
+            raise WatchError("Unable to add a watch when the pipeline already watches keys")
+        self._watches = keys
+        await self._watch()
+        try:
+            yield
+            await self._execute()
+        finally:
+            # Prevent pipeline exit from replaying executed or discarded commands.
+            self.command_stack.clear()
+            self._unwatch()
+            self._watches = None
+
     @property
     def results(self) -> tuple[Any, ...] | None:
         """
@@ -420,32 +446,6 @@ class Pipeline(Client[AnyStr]):
             # The response is not awaited to make this function safe for finally blocks.
             # noreply is intentionally not used since this doesn't work for dragonfly :(
             self._client.connection.create_request(CommandName.UNWATCH, decode=False)
-
-    @asynccontextmanager
-    async def watch(self, *keys: KeyT) -> AsyncGenerator[None]:
-        """
-        The given keys will be watched for changes within this context and the
-        commands stacked within the context will be automatically executed when
-        the context exits. On abort, watches are cleared without executing.
-
-        .. deprecated:: 6.0
-           Prefer passing ``watches`` to :meth:`coredis.Redis.pipeline` instead.
-        """
-        self._ensure_not_complete()
-        if self.command_stack:
-            raise WatchError("Unable to add a watch after pipeline commands have been added")
-        if self._watches:
-            raise WatchError("Unable to add a watch when the pipeline already watches keys")
-        self._watches = keys
-        await self._watch()
-        try:
-            yield
-            await self._execute()
-        finally:
-            # Prevent pipeline exit from replaying executed or discarded commands.
-            self.command_stack.clear()
-            self._unwatch()
-            self._watches = None
 
     async def _execute_transaction(
         self,
