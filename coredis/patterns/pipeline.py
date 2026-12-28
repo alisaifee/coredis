@@ -30,7 +30,7 @@ from coredis.exceptions import (
     TryAgainError,
     WatchError,
 )
-from coredis.pool import BaseConnectionPool, ClusterConnectionPool
+from coredis.pool import ClusterConnectionPool
 from coredis.response._callbacks import (
     AnyStrCallback,
     BoolsCallback,
@@ -232,15 +232,11 @@ class NodeCommands(AsyncContextManagerMixin):
 
 
 class _PipelineClient(Client[AnyStr]):
-    def __init__(
-        self,
-        connection_pool: BaseConnectionPool[Any],
-        type_adapter: TypeAdapter,
-    ) -> None:
-        super().__init__(
-            connection_pool=connection_pool,
-            type_adapter=type_adapter,
-        )
+    def __init__(self, client: Client[AnyStr]) -> None:
+        super().__init__(connection_pool=client.connection_pool, type_adapter=client.type_adapter)
+        self._waitcontext = client._waitcontext
+        self._waitaof_context = client._waitaof_context
+        self._noreplycontext = client._noreplycontext
         self.connection: BaseConnection | None = None
         self._connection_lock: Lock = Lock()
         self._active = False
@@ -270,22 +266,20 @@ class _PipelineClient(Client[AnyStr]):
                 self.connection = connection
             return self.connection
 
-    async def execute_command(self, command: CommandRequest[R]) -> R:
-        """
-        Executes a command immediately, but don't auto-retry on a
-        ConnectionError if we're already WATCHing a variable. Used when
-        issuing WATCH or subsequent commands retrieving their values but before
-        MULTI is called.
-
-        :meta private:
-        """
+    async def execute_command(self, command: CommandRequest[R], *, internal: bool = False) -> R:
+        """Execute immediately without retrying on a different connection."""
+        noreply = not internal and self.noreply
         connection = await self.use_connection()
         request = connection.create_request(
             command.name,
             *command.serialized_arguments,
+            noreply=noreply,
             decode=command.execution_parameters.get("decode"),
         )
-        return command.callback(await request)
+        reply = await request
+        if not internal:
+            await self._ensure_wait_and_persist(command, connection)
+        return cast(R, None) if noreply else command.callback(reply)
 
 
 @versionchanged(
@@ -326,9 +320,7 @@ class Pipeline(Client[AnyStr]):
         :param timeout: Time in seconds to wait for the pipeline results to return
         """
 
-        self._client: _PipelineClient[AnyStr] = _PipelineClient(
-            client.connection_pool, client.type_adapter
-        )
+        self._client: _PipelineClient[AnyStr] = _PipelineClient(client)
         self._transaction = transaction
         self._raise_on_error = raise_on_error
         self._watches = watches
@@ -417,7 +409,8 @@ class Pipeline(Client[AnyStr]):
                 CommandName.WATCH,
                 *[Key(key) for key in self._watches],
                 callback=SimpleStringCallback(),
-            )
+            ),
+            internal=True,
         )
 
     def _unwatch(self) -> None:
@@ -561,7 +554,8 @@ class Pipeline(Client[AnyStr]):
         scripts = list(self.scripts)
         shas = [s.sha for s in scripts]
         exists = await self._client.execute_command(
-            self._client.create_request(CommandName.SCRIPT_EXISTS, *shas, callback=BoolsCallback())
+            self._client.create_request(CommandName.SCRIPT_EXISTS, *shas, callback=BoolsCallback()),
+            internal=True,
         )
 
         if not all(exists):
@@ -572,7 +566,8 @@ class Pipeline(Client[AnyStr]):
                             CommandName.SCRIPT_LOAD,
                             s.script,
                             callback=AnyStrCallback[AnyStr](),
-                        )
+                        ),
+                        internal=True,
                     )
 
     async def _execute(self) -> None:

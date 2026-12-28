@@ -8,7 +8,13 @@ from anyio import Event, create_task_group, sleep
 from coredis._concurrency import gather
 from coredis.client.basic import Redis
 from coredis.commands.request import CommandRequest
-from coredis.exceptions import AuthorizationError, ResponseError, WatchError
+from coredis.exceptions import (
+    AuthorizationError,
+    PersistenceError,
+    ReplicationError,
+    ResponseError,
+    WatchError,
+)
 from coredis.patterns.pipeline import Pipeline
 from coredis.typing import Serializable
 from tests.conftest import targets
@@ -338,6 +344,36 @@ class TestPipeline:
         result = await client.transaction(my_transaction, "a", "b", watch_delay=0.01)
         assert await result
         assert await client.get("c") == "4"
+
+
+@targets("redis_basic")
+@pytest.mark.parametrize("use_parent", [True, False])
+class TestPipelineClientContexts:
+    async def test_replication(self, client: Redis[str], use_parent: bool):
+        pipe = client.pipeline(watches=["a"])
+        source = client if use_parent else pipe.client
+        with source.ensure_replication(1, 20):
+            async with pipe:
+                with pytest.raises(ReplicationError):
+                    await pipe.client.set("b", 1)
+
+    async def test_persistence(self, client: Redis[str], use_parent: bool):
+        with (
+            client.ensure_persistence(1, 1, 20),
+            pytest.raises((PersistenceError, ResponseError)) as error,
+        ):
+            await client.set("a", 1)
+        async with client.pipeline() as pipe:
+            source = client if use_parent else pipe.client
+            with source.ensure_persistence(1, 1, 20), pytest.raises(type(error.value)):
+                await pipe.client.set("a", 1)
+
+    async def test_ignore_replies(self, client: Redis[str], use_parent: bool):
+        async with client.pipeline() as pipe:
+            source = client if use_parent else pipe.client
+            with source.ignore_replies():
+                assert await pipe.client.set("a", 1) is None
+            assert await pipe.client.get("a") == "1"
 
 
 @targets("redis_basic", "dragonfly", "valkey")
