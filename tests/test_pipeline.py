@@ -3,7 +3,8 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
-from anyio import Event, create_task_group, sleep
+from anyio import Event, create_task_group
+from anyio.lowlevel import checkpoint
 
 from coredis._concurrency import gather
 from coredis.client.basic import Redis
@@ -240,10 +241,9 @@ class TestPipeline:
         await client.set("b", "2")
 
         with pytest.raises(WatchError):
-            async with client.pipeline() as pipe:
-                async with pipe.watch("a", "b"):
-                    await client.set("b", "3")
-                    pipe.get("a")
+            async with client.pipeline() as pipe, pipe.watch("a", "b"):
+                await client.set("b", "3")
+                pipe.get("a")
 
     async def test_watch_context_manager_commands_after_form_separate_batch(
         self, client: Redis[str]
@@ -280,9 +280,8 @@ class TestPipeline:
         await client.set("a", "0")
         in_use = client.connection_pool.statistics.in_use_connections
         with pytest.raises(WatchError, match="already watches keys"):
-            async with client.pipeline(watches=["a"]) as pipe:
-                async with pipe.watch("b"):
-                    pass
+            async with client.pipeline(watches=["a"]) as pipe, pipe.watch("b"):
+                pass
         assert client.connection_pool.statistics.in_use_connections == in_use
 
     async def test_pipeline_restored_public_attributes(self, client: Redis[str]):
@@ -423,7 +422,7 @@ class TestPipelineConnection:
         async def delayed_checkout():
             nonlocal checkouts
             checkouts += 1
-            await sleep(0)  # Let the other task attempt acquisition too.
+            await checkpoint()  # Let the other task attempt acquisition too.
             return await get_connection()
 
         monkeypatch.setattr(pool, "get_connection", delayed_checkout)
