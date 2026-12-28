@@ -128,12 +128,21 @@ class Queue(Generic[T1]):
     def full(self) -> bool:
         return self._maxsize > 0 and len(self._queue) >= self._maxsize
 
+    async def _wait(self, waiters: deque[Event]) -> None:
+        event = Event()
+        waiters.append(event)
+        try:
+            await event.wait()
+        finally:
+            # A signalled event was already popped. The next lock holder
+            # rechecks the queue even if cancellation won the wakeup race.
+            if not event.is_set():
+                waiters.remove(event)
+
     async def put(self, item: T1 | None) -> None:
         async with self._lock:
             while self.full():
-                ev = Event()
-                self._putters.append(ev)
-                await ev.wait()
+                await self._wait(self._putters)
             self._queue.append(item)
             if self._getters:
                 self._getters.popleft().set()
@@ -157,9 +166,7 @@ class Queue(Generic[T1]):
     async def get(self) -> T1 | None:
         async with self._lock:
             while self.empty():
-                ev = Event()
-                self._getters.append(ev)
-                await ev.wait()
+                await self._wait(self._getters)
             item = self._queue.pop()
             if self._putters and not self.full():
                 self._putters.popleft().set()
