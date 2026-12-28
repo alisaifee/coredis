@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast, overload
 
 from anyio import AsyncContextManagerMixin, sleep
 from deprecated.sphinx import versionadded
-from exceptiongroup import catch
 from packaging.version import InvalidVersion, Version
 
 from coredis._telemetry import get_telemetry_provider
@@ -1179,12 +1178,12 @@ class Redis(Client[AnyStr]):
         :param watches: The keys to watch during the transaction
         :param watch_delay: Time in seconds to wait after each watch error before retrying
         """
-        msg = "Caught WatchError in transaction, retrying..."
         while True:
-            with catch({WatchError: lambda _: logger.warning(msg)}):
-                async with self.pipeline(transaction=False) as pipe:
-                    async with pipe.watch(*watches):
-                        return await func(pipe)
+            try:
+                async with self.pipeline(transaction=False) as pipe, pipe.watch(*watches):
+                    return await func(pipe)
+            except* WatchError:
+                logger.warning("Caught WatchError in transaction, retrying...")
             if watch_delay:
                 await sleep(watch_delay)
 
