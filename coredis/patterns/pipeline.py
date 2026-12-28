@@ -243,12 +243,15 @@ class _PipelineClient(Client[AnyStr]):
         )
         self.connection: BaseConnection | None = None
         self._connection_lock: Lock = Lock()
+        self._active = False
 
     @asynccontextmanager
     async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
+        self._active = True
         try:
             yield self
         finally:
+            self._active = False
             if self.connection:
                 self.connection_pool.release(self.connection)
                 self.connection = None
@@ -257,8 +260,14 @@ class _PipelineClient(Client[AnyStr]):
         if self.connection is not None:
             return self.connection
         async with self._connection_lock:
+            if not self._active:
+                raise RuntimeError("Pipeline client used outside the pipeline context")
             if self.connection is None:
-                self.connection = await self.connection_pool.get_connection()
+                connection = await self.connection_pool.get_connection()
+                if not self._active:
+                    self.connection_pool.release(connection)
+                    raise RuntimeError("Pipeline exited during connection checkout")
+                self.connection = connection
             return self.connection
 
     async def execute_command(self, command: CommandRequest[R]) -> R:
@@ -335,8 +344,7 @@ class Pipeline(Client[AnyStr]):
     @property
     def client(self) -> Client[AnyStr]:
         """
-        The client bound to connection used by the pipeline. It can be used
-        to issue immediate pipeline commands.
+        Issue immediate commands on the pipeline connection inside its context.
         """
         return self._client
 

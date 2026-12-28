@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
-from anyio import sleep
+from anyio import Event, create_task_group, sleep
 
 from coredis._concurrency import gather
 from coredis.client.basic import Redis
@@ -342,6 +342,42 @@ class TestPipeline:
 
 @targets("redis_basic", "dragonfly", "valkey")
 class TestPipelineConnection:
+    async def test_pipeline_client_outside_context(self, client: Redis[str]):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        pipe = client.pipeline()
+        bound = pipe.client
+        with pytest.raises(RuntimeError, match="outside the pipeline context"):
+            await bound.get("a")
+        async with pipe:
+            await bound.get("a")
+        with pytest.raises(RuntimeError, match="outside the pipeline context"):
+            await bound.get("a")
+        assert pool.statistics.in_use_connections == in_use
+
+    async def test_pipeline_exit_during_checkout(self, client: Redis[str], monkeypatch):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        get_connection = pool.get_connection
+        started, resume = Event(), Event()
+
+        async def delayed_checkout():
+            started.set()
+            await resume.wait()
+            return await get_connection()
+
+        async def read():
+            with pytest.raises(RuntimeError, match="exited during connection checkout"):
+                await pipe.client.get("a")
+
+        monkeypatch.setattr(pool, "get_connection", delayed_checkout)
+        async with create_task_group() as tasks:
+            async with client.pipeline() as pipe:
+                tasks.start_soon(read)
+                await started.wait()
+            resume.set()
+        assert pool.statistics.in_use_connections == in_use
+
     async def test_concurrent_pipe_client_checkouts(self, client: Redis[str], monkeypatch):
         pool = client.connection_pool
         in_use = pool.statistics.in_use_connections
