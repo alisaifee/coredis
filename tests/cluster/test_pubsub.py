@@ -187,7 +187,8 @@ class TestPubSubSubscribeUnsubscribe:
             assert (await wait_for_message(pubsub, ignore_subscribe_messages=True))["data"] == "bar"
             assert (await wait_for_message(pubsub, ignore_subscribe_messages=True))["data"] == "qux"
 
-        assert handled == ["foo", "quxx"]
+        # Publications routed through different cluster nodes can arrive out of order.
+        assert sorted(handled) == ["foo", "quxx"]
         assert not pubsub.subscribed
 
     async def test_sharded_subscribe_on_construct(self, redis_cluster):

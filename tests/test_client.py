@@ -119,7 +119,7 @@ class TestClient:
     async def test_stream_timeout(self, client, cloner):
         async with await cloner(client, connection_kwargs={"stream_timeout": 0.01}) as timed:
             with pytest.raises(TimeoutError):
-                await timed.hset("hash", {bytes(k): k for k in range(4096)})
+                await timed.blpop(["nonexistent"], timeout=1)
 
     async def test_supports(self, client):
         assert await client.supports(CommandName.GET)
