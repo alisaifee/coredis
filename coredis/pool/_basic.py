@@ -254,11 +254,17 @@ class ConnectionPool(BaseConnectionPool[ConnectionT]):
                     # invalidated (to avoid leaking) and discarded.
                     if connection:
                         connection.invalidate()
-                    with get_telemetry_provider().capture_connection_create_time(self):
-                        connection = await self._construct_connection()
-                        if err := await self.task_group.start(self.__wrap_connection, connection):
-                            self._available_connections.append_nowait(None)
-                            raise err
+                    try:
+                        with get_telemetry_provider().capture_connection_create_time(self):
+                            connection = await self._construct_connection()
+                            if err := await self.task_group.start(
+                                self.__wrap_connection, connection
+                            ):
+                                raise err
+                    except BaseException:
+                        # Cancellation during startup also consumes a slot.
+                        self._available_connections.append_nowait(None)
+                        raise
                     self.statistics.connection_created(connection)
                     self._online_connections.add(connection)
                 self.statistics.connection_leased(connection)
@@ -287,6 +293,9 @@ class ConnectionPool(BaseConnectionPool[ConnectionT]):
         self.statistics.connection_released(connection)
         if connection.usable:
             self._available_connections.put_nowait(connection)
+        else:
+            # The connection task only restores slots for idle connections.
+            self._available_connections.append_nowait(None)
 
     def disconnect(self) -> None:
         """

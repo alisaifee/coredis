@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import anyio
+import anyio.lowlevel
 import pytest
 
 import coredis.connection
 from coredis import ClusterConnectionPool, ConnectionPool, TCPConnection, UnixDomainSocketConnection
-from coredis._concurrency import gather
+from coredis._concurrency import Queue, gather
 from coredis.connection import ClusterConnection, TCPLocation, UnixDomainSocketLocation
 from coredis.exceptions import ConnectionError, RedisClusterError
 from coredis.patterns.cache import LRUCache
@@ -161,6 +162,80 @@ class TestBasicPoolParameters:
         client.connection_pool.timeout = 1
         with pytest.RaisesGroup(TimeoutError):
             await gather(*(client.blpop(["test"], timeout=2) for _ in range(3)))
+
+
+@pytest.mark.parametrize("put", [False, True], ids=["get", "put"])
+async def test_cancelled_queue_waiter(put):
+    queue = Queue(1)
+    if not put:
+        queue.get_nowait()
+
+    async def wait():
+        if put:
+            await queue.put(1)
+        else:
+            await queue.get()
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(wait)
+        await anyio.wait_all_tasks_blocked()
+        tg.cancel_scope.cancel()
+
+    with anyio.fail_after(1):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(wait)
+            await anyio.wait_all_tasks_blocked()
+            if put:
+                queue.get_nowait()
+            else:
+                queue.put_nowait(1)
+
+
+class TestPoolSlotRecovery:
+    @pytest.mark.parametrize("pool_timeout", [False, True])
+    async def test_interrupted_connect(self, redis_basic_server, monkeypatch, pool_timeout):
+        entered = anyio.Event()
+
+        async def block_connect(self):
+            entered.set()
+            await anyio.sleep_forever()
+
+        async with ConnectionPool(
+            location=TCPLocation(*redis_basic_server), max_connections=1
+        ) as pool:
+            with monkeypatch.context() as patch:
+                patch.setattr(TCPConnection, "_connect", block_connect)
+                if pool_timeout:
+                    pool.timeout = 0.1
+                    with pytest.raises(TimeoutError):
+                        await pool.get_connection()
+                    assert entered.is_set()
+                else:
+                    async with anyio.create_task_group() as tg:
+                        tg.start_soon(pool.get_connection)
+                        await entered.wait()
+                        tg.cancel_scope.cancel()
+
+            pool.timeout = 1
+            async with pool.acquire() as replacement:
+                assert replacement.usable
+
+    @pytest.mark.parametrize("release_first", [False, True])
+    async def test_invalidated_connection(self, redis_basic_server, release_first):
+        async with ConnectionPool(
+            location=TCPLocation(*redis_basic_server), max_connections=1, timeout=1
+        ) as pool:
+            connection = await pool.get_connection()
+            connection.invalidate()
+            if release_first:
+                pool.release(connection)
+            with anyio.fail_after(1):
+                while connection in pool._online_connections:
+                    await anyio.lowlevel.checkpoint()
+            if not release_first:
+                pool.release(connection)
+            async with pool.acquire() as replacement:
+                assert replacement.usable
 
 
 class TestBasicConnectionPoolConstruction:
