@@ -44,39 +44,39 @@ services:
   # cluster with replication
   redis-cluster-1:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7000 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7000 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '7000:7000'
       - '17000:17000'
   redis-cluster-2:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7001 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7001 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     depends_on: [redis-cluster-1]
     ports:
       - '7001:7001'
       - '17001:17001'
   redis-cluster-3:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7002 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7002 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '7002:7002'
       - '17002:17002'
   redis-cluster-4:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7003 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7003 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     depends_on: [redis-cluster-3]
     ports:
       - '7003:7003'
       - '17003:17003'
   redis-cluster-5:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7004 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7004 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '7004:7004'
       - '17004:17004'
   redis-cluster-6:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 7005 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 7005 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     depends_on: [redis-cluster-5]
     ports:
       - '7005:7005'
@@ -136,26 +136,26 @@ services:
       - ./tests/tls:/tls
   redis-ssl-cluster-init:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: bash -c "echo yes | redis-cli --cluster create --cluster-replicas 1 ${HOST_IP}:8301 ${HOST_IP}:8302 ${HOST_IP}:8303 ${HOST_IP}:8304 ${HOST_IP}:8305 ${HOST_IP}:8306 --tls --cert /tls/redis.crt --key /tls/redis.key --cacert /tls/ca.crt "
+    command: bash -c "echo yes | redis-cli --cluster create --cluster-replicas 1 ${HOST_IP}:8301 ${HOST_IP}:8302 ${HOST_IP}:8303 ${HOST_IP}:8304 ${HOST_IP}:8305 ${HOST_IP}:8306 --tls --sni Generic-cert --cert /tls/redis.crt --key /tls/redis.key --cacert /tls/ca.crt "
     depends_on: [redis-ssl-cluster-1, redis-ssl-cluster-2, redis-ssl-cluster-3, redis-ssl-cluster-4, redis-ssl-cluster-5, redis-ssl-cluster-6]
     volumes:
       - ./tests/tls:/tls
   # primary only cluster
   redis-cluster-noreplica-1:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8400 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 8400 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '8400:8400'
       - '18400:18400'
   redis-cluster-noreplica-2:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8401 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 8401 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '8401:8401'
       - '18401:18401'
   redis-cluster-noreplica-3:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8402 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP}
+    command: redis-server --port 8402 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP}
     ports:
       - '8402:8402'
       - '18402:18402'
@@ -166,19 +166,19 @@ services:
   # auth required cluster
   redis-cluster-auth-1:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8500 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
+    command: redis-server --port 8500 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
     ports:
       - '8500:8500'
       - '18500:18500'
   redis-cluster-auth-2:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8501 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
+    command: redis-server --port 8501 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
     ports:
       - '8501:8501'
       - '18501:18501'
   redis-cluster-auth-3:
     image: "redis:${REDIS_VERSION:-latest}"
-    command: redis-server --port 8502 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
+    command: redis-server --port 8502 ${DEFAULT_ARGS---enable-debug-command yes} --appendonly yes --protected-mode no --cluster-enabled yes ${CLUSTER_ARGS:-} --loglevel verbose --cluster-announce-ip ${HOST_IP} --requirepass sekret
     ports:
       - '8502:8502'
       - '18502:18502'
