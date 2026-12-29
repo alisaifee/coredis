@@ -52,6 +52,7 @@ from coredis.retry import (
     NoRetryPolicy,
     RetryPolicy,
 )
+from coredis.tokens import PureToken
 from coredis.typing import (
     AnyStr,
     AsyncGenerator,
@@ -217,6 +218,21 @@ class Client(
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}<{self.connection_pool.location}>"
+
+    @versionadded(version="6.10.0")
+    async def bless_scan_iter(
+        self,
+        flag: Literal[PureToken.NO_EVICT] = PureToken.NO_EVICT,
+        count: int | None = None,
+    ) -> AsyncIterator[AnyStr]:
+        """Iterate over keys with the given protection flag using BLESS SCAN."""
+        cursor = 0
+        while True:
+            cursor, keys = await self.bless_scan(cursor, flag, count=count)
+            for key in keys:
+                yield key
+            if cursor == 0:
+                break
 
     async def scan_iter(
         self,

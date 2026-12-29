@@ -197,6 +197,7 @@ class PureToken(CaseAndEncodingInsensitiveEnum):
     #:  - ``REPLICAOF``
     #:  - ``SLAVEOF``
     ONE = b"ONE"
+    NO_EVICT = b"NO-EVICT"
 
     #: Used by:
     #:

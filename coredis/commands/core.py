@@ -10596,3 +10596,84 @@ class CoreCommands(CommandMixin[AnyStr]):
         """
 
         return self.create_request(CommandName.BACKUP_CLEANUP, callback=SimpleStringCallback())
+
+    @versionadded(version="6.10.0")
+    @redis_command(
+        CommandName.BLESS_CLEAR,
+        version_introduced="8.12.0",
+        group=CommandGroup.GENERIC,
+    )
+    def bless_clear(
+        self, key: KeyT, flag: Literal[PureToken.NO_EVICT] = PureToken.NO_EVICT
+    ) -> CommandRequest[bool]:
+        """
+        Removes protection flags from a key.
+
+        :param key: The key name.
+        :param flag: Protection flag. Defaults to ``NO-EVICT``.
+        :return: ``True`` if the flag was removed.
+        """
+        return self.create_request(CommandName.BLESS_CLEAR, Key(key), flag, callback=BoolCallback())
+
+    @versionadded(version="6.10.0")
+    @redis_command(
+        CommandName.BLESS_GET,
+        version_introduced="8.12.0",
+        group=CommandGroup.GENERIC,
+    )
+    def bless_get(self, key: KeyT) -> CommandRequest[tuple[AnyStr, ...]]:
+        """
+        Returns the active protection flags of a key.
+
+        :param key: The key name.
+        :return: The active protection flags.
+        """
+        return self.create_request(
+            CommandName.BLESS_GET, Key(key), callback=TupleCallback[AnyStr]()
+        )
+
+    @versionadded(version="6.10.0")
+    @redis_command(
+        CommandName.BLESS_SCAN,
+        version_introduced="8.12.0",
+        group=CommandGroup.GENERIC,
+        cluster=ClusterCommandConfig(routing_strategy=UndefinedStrategy()),
+    )
+    def bless_scan(
+        self,
+        cursor: int,
+        flag: Literal[PureToken.NO_EVICT] = PureToken.NO_EVICT,
+        count: int | None = None,
+    ) -> CommandRequest[tuple[int, tuple[AnyStr, ...]]]:
+        """
+        Incrementally iterates the blessed keys of the current database that carry the given flag.
+
+        :param cursor: Cursor returned by the previous call. Use 0 to start.
+        :param flag: Protection flag. Defaults to ``NO-EVICT``.
+        :param count: Hint for how many keys to examine per call.
+        :return: The next cursor and matching keys. A cursor of 0 ends the scan.
+        """
+        command_arguments: CommandArgList = [cursor, flag]
+        if count is not None:
+            command_arguments.extend([PrefixToken.COUNT, count])
+        return self.create_request(
+            CommandName.BLESS_SCAN, *command_arguments, callback=ScanCallback[AnyStr]()
+        )
+
+    @versionadded(version="6.10.0")
+    @redis_command(
+        CommandName.BLESS_SET,
+        version_introduced="8.12.0",
+        group=CommandGroup.GENERIC,
+    )
+    def bless_set(
+        self, key: KeyT, flag: Literal[PureToken.NO_EVICT] = PureToken.NO_EVICT
+    ) -> CommandRequest[bool]:
+        """
+        Adds protection flags to a key against memory pressure.
+
+        :param key: The key name.
+        :param flag: Protection flag. Defaults to ``NO-EVICT``.
+        :return: ``True`` if the flag was newly set.
+        """
+        return self.create_request(CommandName.BLESS_SET, Key(key), flag, callback=BoolCallback())
