@@ -104,7 +104,7 @@ class TestVectorSets:
 
         similarity_with_scores = await client.vsim("sample", element="a1", withscores=True)
         assert len(similarity_with_scores) == 10
-        assert 1.0 == similarity_with_scores[_s("a1")]
+        assert pytest.approx(1.0) == similarity_with_scores[_s("a1")]
         assert pytest.approx(0.99, 1e-2) == similarity_with_scores[_s("a2")]
         assert pytest.approx(0.99, 1e-2) == similarity_with_scores[_s("a3")]
 
@@ -135,7 +135,7 @@ class TestVectorSets:
         similarity_with_attribs_and_scores = await client.vsim(
             "sample", element="a1", withattribs=True, withscores=True
         )
-        assert similarity_with_attribs_and_scores[_s("a1")] == (1.0, {"group": "a"})
+        assert similarity_with_attribs_and_scores[_s("a1")] == (pytest.approx(1.0), {"group": "a"})
 
     async def test_attributes(self, client, _s):
         attributes = {"a": 1, "b": [1, 2, 3], "c": {"4": 5, "6": 7}}

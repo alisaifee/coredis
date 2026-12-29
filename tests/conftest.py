@@ -7,7 +7,7 @@ import platform
 import socket
 import time
 from collections.abc import Generator
-from functools import total_ordering
+from functools import partial, total_ordering
 from typing import Any, ClassVar
 
 import pytest
@@ -48,7 +48,9 @@ DOCKER_TAG_MAPPING = {
     "8.6": {"default": "8.6", "stack": "latest", "sentinel": "latest"},
     "8.8": {"default": "8.8", "stack": "latest", "sentinel": "latest"},
     "8.10": {"default": "8.10", "stack": "latest", "sentinel": "latest"},
-    "latest": {"default": "latest", "stack": "latest"},
+    # Keep required jobs on the last supported Redis until 8.12 is supported.
+    # Only pin Redis itself, not the Sentinel, Stack, Dragonfly or Valkey images.
+    "latest": {"default": "latest", "standalone": "8.10.5", "ssl": "8.10.5"},
     "next": {"default": "latest"},
 }
 
@@ -97,6 +99,9 @@ class NoopDockerServices:
         pass
 
     def wait_for_service(self, *args, **kwargs):
+        pass
+
+    def wait_until_responsive(self, *args, **kwargs):
         pass
 
 
@@ -243,9 +248,16 @@ def get_client_test_args(request) -> dict[str, int]:
     return defaults
 
 
-def check_redis_cluster_ready(host, port):
+def check_redis_cluster_ready(host, port, *, replicated=False, **kwargs):
     try:
-        return redis.Redis(host, port).cluster("info")["cluster_state"] == "ok"
+        with redis.Redis(host, port, socket_timeout=1, **kwargs) as client:
+            if client.cluster("info")["cluster_state"] != "ok":
+                return False
+            # CLUSTER SLOTS can still omit replicas after the cluster becomes healthy.
+            if replicated:
+                slots = client.cluster("slots")
+                return bool(slots) and all(len(nodes) >= 4 for nodes in slots)
+            return True
     except (redis.RedisError, OSError):
         return False
 
@@ -264,10 +276,8 @@ def check_sentinel_auth_ready(host, port):
 
 def ping_socket(host, port):
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect((host, port))
-
-        return True
+        with socket.create_connection((host, port), timeout=1):
+            return True
     except OSError:
         return False
 
@@ -331,8 +341,18 @@ def redis_basic_server(docker_services):
 def redis_uds_server(docker_services):
     if platform.system().lower() == "darwin":
         pytest.skip("Fixture not supported on OSX")
+    path = "/tmp/coredis.redis.sock"
+
+    def ready():
+        try:
+            with redis.Redis(unix_socket_path=path, socket_timeout=1) as client:
+                return client.ping()
+        except (redis.RedisError, OSError):
+            return False
+
     docker_services.start("redis-uds")
-    yield "/tmp/coredis.redis.sock"
+    docker_services.wait_until_responsive(check=ready, timeout=30, pause=0.1)
+    yield path
 
 
 @pytest.fixture(scope="session")
@@ -359,17 +379,17 @@ def redis_ssl_server_no_client_auth(docker_services):
 @pytest.fixture(scope="session")
 def redis_cluster_server(docker_services):
     docker_services.start("redis-cluster-init")
-    ci_wait()
-    docker_services.wait_for_service("redis-cluster-6", 7005, check_redis_cluster_ready)
+    docker_services.wait_for_service(
+        "redis-cluster-1", 7000, partial(check_redis_cluster_ready, replicated=True)
+    )
     yield ["localhost", 7000]
 
 
 @pytest.fixture(scope="session")
 def redis_cluster_auth_server(docker_services):
     docker_services.start("redis-cluster-auth-init")
-    ci_wait()
     docker_services.wait_for_service(
-        "redis-cluster-auth-1", 8500, lambda h, p: ping_socket("localhost", 8500)
+        "redis-cluster-auth-1", 8500, partial(check_redis_cluster_ready, password="sekret")
     )
     yield ["localhost", 8500]
 
@@ -377,17 +397,25 @@ def redis_cluster_auth_server(docker_services):
 @pytest.fixture(scope="session")
 def redis_cluster_noreplica_server(docker_services):
     docker_services.start("redis-cluster-noreplica-init")
-    ci_wait()
-    docker_services.wait_for_service("redis-cluster-noreplica-3", 8402, check_redis_cluster_ready)
+    docker_services.wait_for_service("redis-cluster-noreplica-1", 8400, check_redis_cluster_ready)
     yield ["localhost", 8400]
 
 
 @pytest.fixture(scope="session")
 def redis_ssl_cluster_server(docker_services):
     docker_services.start("redis-ssl-cluster-init")
-    ci_wait()
     docker_services.wait_for_service(
-        "redis-ssl-cluster-6", 8306, lambda h, p: ping_socket("localhost", 8306)
+        "redis-ssl-cluster-1",
+        8301,
+        partial(
+            check_redis_cluster_ready,
+            replicated=True,
+            ssl=True,
+            ssl_keyfile="./tests/tls/client.key",
+            ssl_certfile="./tests/tls/client.crt",
+            ssl_ca_certs="./tests/tls/ca.crt",
+            ssl_check_hostname=False,
+        ),
     )
     yield ["localhost", 8301]
 
@@ -395,8 +423,9 @@ def redis_ssl_cluster_server(docker_services):
 @pytest.fixture(scope="session")
 def redis_stack_cluster_server(docker_services):
     docker_services.start("redis-stack-cluster-init")
-    ci_wait()
-    docker_services.wait_for_service("redis-stack-cluster-6", 9005, check_redis_cluster_ready)
+    docker_services.wait_for_service(
+        "redis-stack-cluster-6", 9005, partial(check_redis_cluster_ready, replicated=True)
+    )
     yield ["localhost", 9005]
 
 

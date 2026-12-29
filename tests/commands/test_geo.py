@@ -6,6 +6,10 @@ from coredis import PureToken, Redis
 from coredis.exceptions import CommandSyntaxError, DataError
 from tests.conftest import server_deprecation_warning, targets
 
+# Redis coordinate decoding can differ in the last digit across architectures.
+PLACE1_COORDINATES = pytest.approx((2.1909382939338684, 41.433790281840835), abs=1e-12)
+PLACE2_COORDINATES = pytest.approx((2.187376320362091, 41.40634178640635), abs=1e-12)
+
 
 @targets(
     "redis_basic",
@@ -132,11 +136,11 @@ class TestGeo:
         # redis uses 52 bits precision, hereby small errors may be introduced.
         locations = await client.geopos("barcelona", ["place1", "place2"])
         assert locations == (
-            (2.19093829393386841, 41.43379028184083523),
-            (2.18737632036209106, 41.40634178640635099),
+            PLACE1_COORDINATES,
+            PLACE2_COORDINATES,
         )
-        assert locations[0].longitude == 2.1909382939338684
-        assert locations[0].latitude == 41.4337902818408352
+        assert locations[0].longitude == pytest.approx(2.1909382939338684, abs=1e-12)
+        assert locations[0].latitude == pytest.approx(41.4337902818408352, abs=1e-12)
 
     async def test_geosearch(self, client, _s):
         values = [
@@ -223,13 +227,13 @@ class TestGeo:
                 _s("上海市"),
                 3067.4157,
                 3471609625421029,
-                (2.187376320362091, 41.40634178640635),
+                PLACE2_COORDINATES,
             ),
             (
                 _s("place1"),
                 0.0,
                 3471609698139488,
-                (2.1909382939338684, 41.433790281840835),
+                PLACE1_COORDINATES,
             ),
         )
 
@@ -287,7 +291,7 @@ class TestGeo:
                 _s("place1"),
                 0.0881,
                 3471609698139488,
-                (2.19093829393386841, 41.43379028184083523),
+                PLACE1_COORDINATES,
             ),
         )
         assert await client.geosearch(
@@ -298,7 +302,7 @@ class TestGeo:
             circle_unit=PureToken.KM,
             withdist=True,
             withcoord=True,
-        ) == ((_s("place1"), 0.0881, None, (2.19093829393386841, 41.43379028184083523)),)
+        ) == ((_s("place1"), 0.0881, None, PLACE1_COORDINATES),)
         assert await client.geosearch(
             "barcelona",
             longitude=2.191,
@@ -312,7 +316,7 @@ class TestGeo:
                 _s("place1"),
                 None,
                 3471609698139488,
-                (2.19093829393386841, 41.43379028184083523),
+                PLACE1_COORDINATES,
             ),
         )
         # test no values.
@@ -417,7 +421,9 @@ class TestGeo:
             storedist=True,
         )
         # instead of save the geo score, the distance is saved.
-        assert await client.zscore("places_barcelona{city}", "place1") == 88.05060698409301
+        assert await client.zscore("places_barcelona{city}", "place1") == pytest.approx(
+            88.05060698409301, abs=1e-8
+        )
 
     async def test_georadius(self, client, _s):
         values = [
@@ -495,7 +501,7 @@ class TestGeo:
                     _s("place1"),
                     0.0881,
                     3471609698139488,
-                    (2.19093829393386841, 41.43379028184083523),
+                    PLACE1_COORDINATES,
                 ),
             )
 
@@ -512,7 +518,7 @@ class TestGeo:
                     _s("place1"),
                     0.0881,
                     None,
-                    (2.19093829393386841, 41.43379028184083523),
+                    PLACE1_COORDINATES,
                 ),
             )
 
@@ -529,7 +535,7 @@ class TestGeo:
                     _s("place1"),
                     None,
                     3471609698139488,
-                    (2.19093829393386841, 41.43379028184083523),
+                    PLACE1_COORDINATES,
                 ),
             )
 
@@ -688,7 +694,9 @@ class TestGeo:
                 unit=PureToken.M,
             )
         # instead of save the geo score, the distance is saved.
-        assert await client.zscore("places_barcelona{city}", "place1") == 88.05060698409301
+        assert await client.zscore("places_barcelona{city}", "place1") == pytest.approx(
+            88.05060698409301, abs=1e-8
+        )
 
     async def test_georadiusmember(self, client, _s):
         values = [
@@ -725,12 +733,12 @@ class TestGeo:
                     _s("place2"),
                     3067.4157,
                     3471609625421029,
-                    (2.187376320362091, 41.40634178640635),
+                    PLACE2_COORDINATES,
                 ),
                 (
                     _s("place1"),
                     0.0,
                     3471609698139488,
-                    (2.1909382939338684, 41.433790281840835),
+                    PLACE1_COORDINATES,
                 ),
             )

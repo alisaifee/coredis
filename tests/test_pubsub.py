@@ -7,7 +7,7 @@ import anyio
 import pytest
 
 from coredis.client.basic import Redis
-from coredis.patterns.pubsub import PubSub
+from coredis.patterns.pubsub import BasePubSub, PubSub
 from tests.conftest import targets
 
 
@@ -261,27 +261,30 @@ class TestPubSubSubscribeUnsubscribe:
 
         assert handled == [_s("foo"), _s("quxx")]
 
-    async def test_subscribe_timeout(self, client: Redis):
-        async with client.pubsub(subscription_timeout=1e-4) as pubsub:
-            with pytest.raises(
-                TimeoutError, match="Failed to receive acknowledgement of subscription"
-            ):
-                await pubsub.subscribe(*(f"topic{k}" for k in range(200)))
-        async with client.pubsub(subscription_timeout=1e-4) as pubsub:
-            with pytest.raises(
-                TimeoutError, match="Failed to receive acknowledgement of subscription"
-            ):
-                await pubsub.psubscribe(*(f"topic{k}-*" for k in range(200)))
+    async def test_subscribe_timeout(self, client: Redis, mocker):
         async with client.pubsub(subscription_timeout=1) as pubsub:
             await pubsub.subscribe(*(f"topic{k}" for k in range(100)))
+
+        # Drop acknowledgements rather than racing Redis against the event loop timer.
+        mocker.patch.object(BasePubSub, "_handle_message", return_value=None)
+        async with client.pubsub(subscription_timeout=0.01) as pubsub:
+            with pytest.raises(
+                TimeoutError, match="Failed to receive acknowledgement of subscription"
+            ):
+                await pubsub.subscribe("topic")
+        async with client.pubsub(subscription_timeout=0.01) as pubsub:
+            with pytest.raises(
+                TimeoutError, match="Failed to receive acknowledgement of subscription"
+            ):
+                await pubsub.psubscribe("topic-*")
         with pytest.RaisesGroup(
             pytest.RaisesExc(
                 TimeoutError, match="Failed to receive acknowledgement of subscription"
             )
         ):
             async with client.pubsub(
-                subscription_timeout=1e-4,
-                channels=[f"topic{k}" for k in range(200)],
+                subscription_timeout=0.01,
+                channels=["topic"],
             ) as pubsub:
                 pass
 

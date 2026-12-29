@@ -8,6 +8,7 @@ import anyio
 import pytest
 
 from coredis._utils import b, hash_slot
+from coredis.patterns.pubsub import BasePubSub
 from tests.conftest import targets
 
 
@@ -187,7 +188,8 @@ class TestPubSubSubscribeUnsubscribe:
             assert (await wait_for_message(pubsub, ignore_subscribe_messages=True))["data"] == "bar"
             assert (await wait_for_message(pubsub, ignore_subscribe_messages=True))["data"] == "qux"
 
-        assert handled == ["foo", "quxx"]
+        # Publications routed through different cluster nodes can arrive out of order.
+        assert sorted(handled) == ["foo", "quxx"]
         assert not pubsub.subscribed
 
     async def test_sharded_subscribe_on_construct(self, redis_cluster):
@@ -261,46 +263,52 @@ class TestPubSubSubscribeUnsubscribe:
             assert await wait_for_message(p) == make_message(unsub_type, keys[1], 0)
             assert p.subscribed is False
 
-    async def test_subscribe_timeout(self, redis_cluster):
-        async with redis_cluster.pubsub(subscription_timeout=1e-4) as pubsub:
-            with pytest.raises(
-                TimeoutError, match="Failed to receive acknowledgement of subscription"
-            ):
-                await pubsub.subscribe(*(f"topic{k}" for k in range(200)))
-        async with redis_cluster.pubsub(subscription_timeout=1e-4) as pubsub:
-            with pytest.raises(
-                TimeoutError, match="Failed to receive acknowledgement of subscription"
-            ):
-                await pubsub.psubscribe(*(f"topic{k}-*" for k in range(200)))
+    async def test_subscribe_timeout(self, redis_cluster, mocker):
         async with redis_cluster.pubsub(subscription_timeout=1) as pubsub:
             await pubsub.subscribe(*(f"topic{k}" for k in range(100)))
+
+        # Drop acknowledgements rather than racing Redis against the event loop timer.
+        mocker.patch.object(BasePubSub, "_handle_message", return_value=None)
+        async with redis_cluster.pubsub(subscription_timeout=0.01) as pubsub:
+            with pytest.raises(
+                TimeoutError, match="Failed to receive acknowledgement of subscription"
+            ):
+                await pubsub.subscribe("topic")
+        async with redis_cluster.pubsub(subscription_timeout=0.01) as pubsub:
+            with pytest.raises(
+                TimeoutError, match="Failed to receive acknowledgement of subscription"
+            ):
+                await pubsub.psubscribe("topic-*")
         with pytest.RaisesGroup(
             pytest.RaisesExc(
                 TimeoutError, match="Failed to receive acknowledgement of subscription"
             )
         ):
             async with redis_cluster.pubsub(
-                subscription_timeout=1e-4,
-                channels=[f"topic{k}" for k in range(200)],
+                subscription_timeout=0.01,
+                channels=["topic"],
             ) as pubsub:
                 pass
 
-    async def test_shareded_subscribe_timeout(self, redis_cluster):
-        async with redis_cluster.sharded_pubsub(subscription_timeout=1e-4) as pubsub:
+    async def test_shareded_subscribe_timeout(self, redis_cluster, mocker):
+        async with redis_cluster.sharded_pubsub(subscription_timeout=1) as pubsub:
+            await pubsub.subscribe(*(f"topic{k}" for k in range(100)))
+
+        # Drop acknowledgements rather than racing Redis against the event loop timer.
+        mocker.patch.object(BasePubSub, "_handle_message", return_value=None)
+        async with redis_cluster.sharded_pubsub(subscription_timeout=0.01) as pubsub:
             with pytest.raises(
                 TimeoutError, match="Failed to receive acknowledgement of subscription"
             ):
-                await pubsub.subscribe(*(f"topic{k}" for k in range(200)))
-        async with redis_cluster.sharded_pubsub(subscription_timeout=1) as pubsub:
-            await pubsub.subscribe(*(f"topic{k}" for k in range(100)))
+                await pubsub.subscribe("topic")
         with pytest.RaisesGroup(
             pytest.RaisesExc(
                 TimeoutError, match="Failed to receive acknowledgement of subscription"
             )
         ):
             async with redis_cluster.sharded_pubsub(
-                subscription_timeout=1e-4,
-                channels=[f"topic{k}" for k in range(200)],
+                subscription_timeout=0.01,
+                channels=["topic"],
             ) as pubsub:
                 pass
 
