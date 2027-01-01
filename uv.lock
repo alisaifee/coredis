@@ -1,12 +1,12 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and implementation_name != 'pypy'",
-    "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name != 'pypy'",
-    "python_full_version == '3.12.*' and implementation_name != 'pypy'",
     "python_full_version >= '3.15' and implementation_name == 'pypy'",
+    "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name != 'pypy'",
     "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name == 'pypy'",
+    "python_full_version == '3.12.*' and implementation_name != 'pypy'",
     "python_full_version == '3.12.*' and implementation_name == 'pypy'",
     "python_full_version < '3.12'",
 ]
@@ -776,14 +776,11 @@ wheels = [
 
 [[package]]
 name = "click"
-version = "8.4.1"
+version = "8.5.1"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/98/518d8e5081007684232226f475082b30087d0f585e8457db087298259f49/click-8.4.1.tar.gz", hash = "sha256:918b5633eddf6b41c32d4f454bf0de810065c74e3f7dbf8ee5452f8be88d3e96", size = 353007, upload-time = "2026-05-22T04:08:37.769Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c0cf2e8317e03d97ed29bf4cac709fe328904ae92a38/click-8.5.1.tar.gz", hash = "sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4", size = 399151, upload-time = "2026-11-06T17:37:01.021Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/0d/67e5b4109ea4a837e80daa87c2c696711955e40449a97e8926672534def2/click-8.4.1-py3-none-any.whl", hash = "sha256:482be17c6991b8c19c5429a1e995d9b0efdbb63172824c41f99965dc0ade8ec2", size = 116639, upload-time = "2026-05-22T04:08:35.26Z" },
+    { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
 ]
 
 [[package]]
@@ -963,6 +960,9 @@ test = [
     { name = "uvloop", marker = "implementation_name != 'pypy'" },
 ]
 
+[package.group-requires-python]
+docs = ">=3.12"
+
 [package.metadata]
 requires-dist = [
     { name = "aiobotocore", marker = "extra == 'recipes'", specifier = ">=2.15.2" },
@@ -981,7 +981,7 @@ ci = [
     { name = "aiobotocore", specifier = ">=2.15.2" },
     { name = "asyncache", specifier = ">=0.3.1" },
     { name = "beartype" },
-    { name = "click", specifier = "==8.4.1" },
+    { name = "click", specifier = "==8.5.1" },
     { name = "coverage" },
     { name = "hatch", specifier = ">=1.14.0" },
     { name = "hatch-mypyc", specifier = ">=0.1.0" },
@@ -1017,7 +1017,7 @@ dev = [
     { name = "aiobotocore", specifier = ">=2.15.2" },
     { name = "asyncache", specifier = ">=0.3.1" },
     { name = "beartype" },
-    { name = "click", specifier = "==8.4.1" },
+    { name = "click", specifier = "==8.5.1" },
     { name = "coverage" },
     { name = "hatch", specifier = ">=1.14.0" },
     { name = "hatch-mypyc", specifier = ">=0.1.0" },
@@ -1052,7 +1052,7 @@ docs = [
     { name = "beartype", marker = "python_full_version >= '3.12'" },
     { name = "botocore", marker = "python_full_version >= '3.12'" },
     { name = "cachetools", marker = "python_full_version >= '3.12'" },
-    { name = "click", marker = "python_full_version >= '3.12'", specifier = "==8.4.1" },
+    { name = "click", marker = "python_full_version >= '3.12'", specifier = "==8.5.1" },
     { name = "coverage", marker = "python_full_version >= '3.12'" },
     { name = "furo", marker = "python_full_version >= '3.12'", specifier = ">=2025.9.25" },
     { name = "hatch", marker = "python_full_version >= '3.12'", specifier = ">=1.14.0" },
@@ -2653,10 +2653,10 @@ version = "2.5.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and implementation_name != 'pypy'",
-    "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name != 'pypy'",
-    "python_full_version == '3.12.*' and implementation_name != 'pypy'",
     "python_full_version >= '3.15' and implementation_name == 'pypy'",
+    "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name != 'pypy'",
     "python_full_version >= '3.13' and python_full_version < '3.15' and implementation_name == 'pypy'",
+    "python_full_version == '3.12.*' and implementation_name != 'pypy'",
     "python_full_version == '3.12.*' and implementation_name == 'pypy'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9a/80/db0b4559e57ec36362bedbb05530a87fafbcb6067708c946967a41d449e7/numpy-2.5.2.tar.gz", hash = "sha256:d482d171c406ae88c5b19cad3b6a1c4c5209f886ab74bc44c2c865c23f52d860", size = 20773161, upload-time = "2026-08-09T13:48:27.962Z" }
