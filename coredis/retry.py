@@ -9,7 +9,6 @@ from functools import wraps
 from typing import Any
 
 from anyio import sleep
-from exceptiongroup import BaseExceptionGroup
 
 from coredis._utils import logger
 from coredis.typing import Awaitable, Callable, Generator, P, R

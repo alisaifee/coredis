@@ -118,7 +118,6 @@ coredis is additionally tested against:
 
 ### Supported python versions
 
-- 3.10
 - 3.11
 - 3.12
 - 3.13

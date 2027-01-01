@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import sys
 import unittest.mock
 
 import pytest
-from exceptiongroup import ExceptionGroup
 
 import coredis.retry
 from coredis.retry import (
@@ -14,7 +12,6 @@ from coredis.retry import (
 )
 
 
-@pytest.mark.skipif(sys.version_info < (3, 8), reason="requires python3.8 or higher")
 class TestRetryPolicies:
     @pytest.mark.parametrize(
         "policy",

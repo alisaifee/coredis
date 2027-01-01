@@ -21,7 +21,7 @@ class TimeCallback(ResponseCallback[list[AnyStr], datetime.datetime]):
         response: list[AnyStr],
     ) -> datetime.datetime:
         return datetime.datetime.fromtimestamp(
-            int(response[0]), tz=datetime.timezone.utc
+            int(response[0]), tz=datetime.UTC
         ) + datetime.timedelta(microseconds=int(response[1]) / 1000.0)
 
 
