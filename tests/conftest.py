@@ -48,6 +48,7 @@ DOCKER_TAG_MAPPING = {
     "8.6": {"default": "8.6", "stack": "latest", "sentinel": "latest"},
     "8.8": {"default": "8.8", "stack": "latest", "sentinel": "latest"},
     "8.10": {"default": "8.10", "stack": "latest", "sentinel": "latest"},
+    "8.12": {"default": "8.12", "stack": "latest", "sentinel": "latest"},
     # Keep required jobs on the last supported Redis until 8.12 is supported.
     # Only pin Redis itself, not the Sentinel, Stack, Dragonfly or Valkey images.
     "latest": {"default": "latest", "standalone": "8.10.5", "ssl": "8.10.5"},
@@ -320,6 +321,11 @@ def docker_tags():
 
     if args is not None:
         os.environ.setdefault("DEFAULT_ARGS", args)
+
+    if os.environ.get("CI") == "True":
+        tag = os.environ["REDIS_VERSION"].partition("-")[0]
+        if tag in {"latest", "next"} or version.parse(tag) >= version.parse("8.12"):
+            os.environ.setdefault("CLUSTER_ARGS", "--cluster-bus-port-protected-mode no")
 
 
 @pytest.fixture(scope="session")
