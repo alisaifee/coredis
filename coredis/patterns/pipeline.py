@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any, ClassVar, cast
 
-from anyio import AsyncContextManagerMixin
+from anyio import AsyncContextManagerMixin, Lock
 from deprecated.sphinx import versionchanged
 
 from coredis._telemetry import get_telemetry_provider
@@ -48,6 +48,7 @@ from coredis.typing import (
     Iterable,
     Key,
     KeyT,
+    Parameters,
     ParamSpec,
     RedisValueT,
     ResponseType,
@@ -230,6 +231,57 @@ class NodeCommands(AsyncContextManagerMixin):
                 raise multi_result
 
 
+class _PipelineClient(Client[AnyStr]):
+    def __init__(self, client: Client[AnyStr]) -> None:
+        super().__init__(connection_pool=client.connection_pool, type_adapter=client.type_adapter)
+        self._waitcontext = client._waitcontext
+        self._waitaof_context = client._waitaof_context
+        self._noreplycontext = client._noreplycontext
+        self.connection: BaseConnection | None = None
+        self._connection_lock: Lock = Lock()
+        self._active = False
+
+    @asynccontextmanager
+    async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
+        self._active = True
+        try:
+            yield self
+        finally:
+            self._active = False
+            if self.connection:
+                self.connection_pool.release(self.connection)
+                self.connection = None
+
+    async def use_connection(self) -> BaseConnection:
+        if self.connection is not None:
+            return self.connection
+        async with self._connection_lock:
+            if not self._active:
+                raise RuntimeError("Pipeline client used outside the pipeline context")
+            if self.connection is None:
+                connection = await self.connection_pool.get_connection()
+                if not self._active:
+                    self.connection_pool.release(connection)
+                    raise RuntimeError("Pipeline exited during connection checkout")
+                self.connection = connection
+            return self.connection
+
+    async def execute_command(self, command: CommandRequest[R], *, internal: bool = False) -> R:
+        """Execute immediately without retrying on a different connection."""
+        noreply = not internal and self.noreply
+        connection = await self.use_connection()
+        request = connection.create_request(
+            command.name,
+            *command.serialized_arguments,
+            noreply=noreply,
+            decode=command.execution_parameters.get("decode"),
+        )
+        reply = await request
+        if not internal:
+            await self._ensure_wait_and_persist(command, connection)
+        return cast(R, None) if noreply else command.callback(reply)
+
+
 @versionchanged(
     version="6.0.0",
     reason="Pipelines are no longer awaitable. They support the async context manager protocol and must always be used as such",
@@ -237,10 +289,11 @@ class NodeCommands(AsyncContextManagerMixin):
 class Pipeline(Client[AnyStr]):
     """
     Pipeline for batching multiple commands to a Redis server.
-    Supports transactions and command stacking.
+    Supports command stacking, atomic transactions and optimistic locking.
 
     All commands executed within a pipeline are wrapped with MULTI and EXEC
-    calls when :paramref:`transaction` is ``True``.
+    calls when either :paramref:`transaction` is ``True`` or :paramref:`watches`
+    is not empty.
 
     Any command raising an exception does **not** halt the execution of
     subsequent commands in the pipeline, however the first exception encountered
@@ -258,38 +311,53 @@ class Pipeline(Client[AnyStr]):
         transaction: bool | None,
         raise_on_error: bool = True,
         timeout: float | None = None,
+        *,
+        watches: Parameters[KeyT] | None = None,
     ) -> None:
         """
         :param transaction: Whether to wrap the commands in the pipeline in a ``MULTI``, ``EXEC``
         :param raise_on_error: Whether to raise the first error encounterd in the pipeline after
          executing it
+        :param watches: The given keys will be watched for changes within this context
         :param timeout: Time in seconds to wait for the pipeline results to return
         """
-        self.client: Client[AnyStr] = client
-        self._connection: BaseConnection | None = None
+
+        self.client: _PipelineClient[AnyStr] = _PipelineClient(client)
         self._transaction = transaction
         self._raise_on_error = raise_on_error
-        self._watching: bool = False
-        self.command_stack: list[PipelineCommandRequest[Any]] = []
-        self.cache = None
-        self.scripts: set[Script[AnyStr]] = set()
+        self._watches = watches
         self.timeout = timeout
         self.type_adapter = client.type_adapter
+        self.cache = None
+
+        self.command_stack: list[PipelineCommandRequest[Any]] = []
+        self.scripts: set[Script[AnyStr]] = set()
         self._results: tuple[Any] | None = None
+        self._complete = False
 
     @asynccontextmanager
     async def __asynccontextmanager__(self) -> AsyncGenerator[Self]:
-        try:
-            yield self
-            await self._execute()
-        finally:
-            self._unwatch()
-            if self._connection:
-                self.client.connection_pool.release(self._connection)
-                self._connection = None
+        self._ensure_not_complete()
+        async with self.client:
+            # Clear initial watches so watch() only rejects nested calls.
+            watches = self._watches
+            self._watches = None
+            try:
+                if watches:
+                    async with self.watch(*watches):
+                        yield self
+                else:
+                    yield self
+                    await self._execute()
+            finally:
+                self._complete = True
+
+    def _ensure_not_complete(self) -> None:
+        if self._complete:
+            raise RuntimeError("Pipelines cannot be reused")
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}<{self._connection!r}>"
+        return f"{type(self).__name__}<{self.client.connection!r}>"
 
     def create_request(
         self,
@@ -301,6 +369,7 @@ class Pipeline(Client[AnyStr]):
         """
         :meta private:
         """
+        self._ensure_not_complete()
         command = PipelineCommandRequest(
             name,
             *arguments,
@@ -317,24 +386,25 @@ class Pipeline(Client[AnyStr]):
         The given keys will be watched for changes within this context and the
         commands stacked within the context will be automatically executed when
         the context exits. On abort, watches are cleared without executing.
+
+        .. deprecated:: 6.0
+           Prefer passing ``watches`` to :meth:`coredis.Redis.pipeline` instead.
         """
+        self._ensure_not_complete()
         if self.command_stack:
             raise WatchError("Unable to add a watch after pipeline commands have been added")
-        if not self._connection:
-            self._connection = await self.client.connection_pool.get_connection()
-        await self._immediate_execute_command(
-            self.client.create_request(
-                CommandName.WATCH,
-                *[Key(key) for key in keys],
-                callback=SimpleStringCallback(),
-            )
-        )
-        self._watching = True
+        if self._watches:
+            raise WatchError("Unable to add a watch when the pipeline already watches keys")
+        self._watches = keys
+        await self._watch()
         try:
             yield
             await self._execute()
         finally:
+            # Prevent pipeline exit from replaying executed or discarded commands.
+            self.command_stack.clear()
             self._unwatch()
+            self._watches = None
 
     @property
     def results(self) -> tuple[Any, ...] | None:
@@ -342,7 +412,7 @@ class Pipeline(Client[AnyStr]):
         The results of the pipeline execution which can be accessed
         after the pipeline has completed.
         """
-        if self.command_stack:
+        if not self._complete:
             raise RuntimeError("Pipeline results are not available before it completes execution")
         return self._results
 
@@ -353,43 +423,24 @@ class Pipeline(Client[AnyStr]):
         raise NotImplementedError
 
     def _unwatch(self) -> None:
-        if not self._watching:
+        if not self._watches:
             return
-        try:
-            if self._connection and self._connection.usable:
-                # The response is not awaited to make this function safe for finally blocks.
-                # noreply is intentionally not used since this doesn't work for dragonfly :(
-                self._connection.create_request(CommandName.UNWATCH, decode=False)
-        finally:
-            self._watching = False
+        if self.client.connection and self.client.connection.usable:
+            # The response is not awaited to make this function safe for finally blocks.
+            # noreply is intentionally not used since this doesn't work for dragonfly :(
+            self.client.connection.create_request(CommandName.UNWATCH, decode=False)
 
-    async def _clear(self) -> None:
-        """
-        Clear the pipeline and reset state.
-        """
-        self.command_stack.clear()
-        self.scripts.clear()
-        self._unwatch()
-
-    async def _immediate_execute_command(
-        self,
-        command: CommandRequest[R],
-    ) -> R:
-        """
-        Executes a command immediately, but don't auto-retry on a
-        ConnectionError if we're already WATCHing a variable. Used when
-        issuing WATCH or subsequent commands retrieving their values but before
-        MULTI is called.
-
-        :meta private:
-        """
-        assert self._connection
-        request = self._connection.create_request(
-            command.name,
-            *command.serialized_arguments,
-            decode=command.execution_parameters.get("decode"),
+    async def _watch(self) -> None:
+        if not self._watches:
+            return
+        await self.client.execute_command(
+            self.client.create_request(
+                CommandName.WATCH,
+                *[Key(key) for key in self._watches],
+                callback=SimpleStringCallback(),
+            ),
+            internal=True,
         )
-        return command.callback(await request)
 
     async def _execute_transaction(
         self,
@@ -497,19 +548,21 @@ class Pipeline(Client[AnyStr]):
         # make sure all scripts that are about to be run on this pipeline exist
         scripts = list(self.scripts)
         shas = [s.sha for s in scripts]
-        exists = await self._immediate_execute_command(
-            self.client.create_request(CommandName.SCRIPT_EXISTS, *shas, callback=BoolsCallback())
+        exists = await self.client.execute_command(
+            self.client.create_request(CommandName.SCRIPT_EXISTS, *shas, callback=BoolsCallback()),
+            internal=True,
         )
 
         if not all(exists):
             for s, exist in zip(scripts, exists):
                 if not exist:
-                    s.sha = await self._immediate_execute_command(
+                    s.sha = await self.client.execute_command(
                         self.client.create_request(
                             CommandName.SCRIPT_LOAD,
                             s.script,
                             callback=AnyStrCallback[AnyStr](),
-                        )
+                        ),
+                        internal=True,
                     )
 
     async def _execute(self) -> None:
@@ -518,31 +571,29 @@ class Pipeline(Client[AnyStr]):
         """
         if not self.command_stack:
             return None
-        if not self._connection:
-            self._connection = await self.client.connection_pool.get_connection()
+        transaction = self._transaction or self._watches
+        connection = await self.client.use_connection()
         with get_telemetry_provider().start_span(
             self.command_stack,
-            self._connection,
+            connection,
             self.client.connection_pool,
-            name="MULTI" if self._transaction else "PIPELINE",
+            name="MULTI" if transaction else "PIPELINE",
         ):
             if self.scripts:
                 await self._load_scripts()
-            if self._transaction or self._watching:
-                exec = self._execute_transaction
+            if transaction:
+                execute = self._execute_transaction
             else:
-                exec = self._execute_pipeline
+                execute = self._execute_pipeline
 
             try:
-                return await exec(self._connection, self.command_stack)
+                return await execute(connection, self.command_stack)
             except (ConnectionError, TimeoutError) as e:
-                if self._watching:
+                if self._watches:
                     raise WatchError(
                         "A connection error occurred while watching one or more keys"
                     ) from e
                 raise
-            finally:
-                await self._clear()
 
 
 @versionchanged(

@@ -3,11 +3,19 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from anyio import Event, create_task_group
+from anyio.lowlevel import checkpoint
 
 from coredis._concurrency import gather
 from coredis.client.basic import Redis
 from coredis.commands.request import CommandRequest
-from coredis.exceptions import AuthorizationError, ResponseError, WatchError
+from coredis.exceptions import (
+    AuthorizationError,
+    PersistenceError,
+    ReplicationError,
+    ResponseError,
+    WatchError,
+)
 from coredis.patterns.pipeline import Pipeline
 from coredis.typing import Serializable
 from tests.conftest import targets
@@ -24,6 +32,33 @@ class TestPipeline:
                 await a
             with pytest.raises(RuntimeError, match="Pipeline results are not available"):
                 _ = pipe.results
+
+    async def test_pipeline_positional_timeout(self, client: Redis[str]):
+        pipe = Pipeline(client, True, True, 5.0)
+        assert pipe.timeout == 5.0
+
+    async def test_pipeline_reuse(self, client: Redis[str]):
+        async with client.pipeline() as pipe:
+            pipe.incr("counter")
+
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe:
+                pass
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            pipe.incr("counter")
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe.watch("counter"):
+                pass
+        assert pipe.results == (1,)
+
+    async def test_pipeline_reuse_after_abort(self, client: Redis[str]):
+        pipe = client.pipeline(watches=["counter"])
+        with pytest.raises(ValueError):
+            async with pipe:
+                raise ValueError
+        with pytest.raises(RuntimeError, match="cannot be reused"):
+            async with pipe:
+                pass
 
     async def test_empty_pipeline(self, client):
         async with client.pipeline():
@@ -75,14 +110,13 @@ class TestPipeline:
         no_perm_client = await user_client("testuser", "on", "+@all", "-MULTI")
         async with no_perm_client:
             with pytest.raises(AuthorizationError):
-                async with no_perm_client.pipeline(transaction=False) as pipe:
-                    async with pipe.watch("fubar"):
-                        pipe.get("fubar")
+                async with no_perm_client.pipeline(transaction=False, watches=["fubar"]) as pipe:
+                    pipe.get("fubar")
 
     async def test_pipeline_no_transaction_watch(self, client):
         await client.set("a", "0")
 
-        async with client.pipeline(transaction=False) as pipe, pipe.watch("a"):
+        async with client.pipeline(transaction=False, watches=["a"]) as pipe:
             a = await client.get("a")
             b = pipe.set("a", str(int(a) + 1))
         assert await b
@@ -91,11 +125,10 @@ class TestPipeline:
         await client.set("a", "0")
 
         with pytest.raises(WatchError):
-            async with client.pipeline(transaction=False) as pipe:
-                async with pipe.watch("a"):
-                    a = await client.get("a")
-                    await client.set("a", "bad")
-                    pipe.set("a", str(int(a) + 1))
+            async with client.pipeline(transaction=False, watches=["a"]) as pipe:
+                a = await client.get("a")
+                await client.set("a", "bad")
+                pipe.set("a", str(int(a) + 1))
 
         assert await client.get("a") == "bad"
 
@@ -158,7 +191,7 @@ class TestPipeline:
         await client.set("a", "1")
         await client.set("b", "2")
 
-        async with client.pipeline() as pipe, pipe.watch("a", "b"):
+        async with client.pipeline(watches=["a", "b"]) as pipe:
             a_value = await client.get("a")
             b_value = await client.get("b")
             assert a_value == "1"
@@ -172,22 +205,90 @@ class TestPipeline:
         await client.set("b", "2")
 
         with pytest.raises(WatchError):
-            async with client.pipeline() as pipe:
-                async with pipe.watch("a", "b"):
-                    await client.set("b", "3")
-                    pipe.get("a")
+            async with client.pipeline(watches=["a", "b"]) as pipe:
+                await client.set("b", "3")
+                pipe.get("a")
 
     async def test_unwatch(self, client: Redis[str]):
         await client.set("a", "1")
         await client.set("b", "2")
 
+        async with client.pipeline(watches=["a", "b"]) as pipe:
+            r1 = pipe.get("a")
+
         async with client.pipeline() as pipe:
-            async with pipe.watch("a", "b"):
-                r1 = pipe.get("a")
             await client.set("b", "3")
             r2 = pipe.get("b")
+
         assert await r1 == "1"
         assert await r2 == "3"
+
+    async def test_watch_context_manager_succeed(self, client: Redis[str]):
+        await client.set("a", "1")
+        await client.set("b", "2")
+
+        async with client.pipeline() as pipe, pipe.watch("a", "b"):
+            a_value = await client.get("a")
+            b_value = await client.get("b")
+            assert a_value == "1"
+            assert b_value == "2"
+            res = pipe.set("c", "3")
+
+        assert await res
+
+    async def test_watch_context_manager_failure(self, client: Redis[str]):
+        await client.set("a", "1")
+        await client.set("b", "2")
+
+        with pytest.raises(WatchError):
+            async with client.pipeline() as pipe, pipe.watch("a", "b"):
+                await client.set("b", "3")
+                pipe.get("a")
+
+    async def test_watch_context_manager_commands_after_form_separate_batch(
+        self, client: Redis[str]
+    ):
+        await client.set("a", "0")
+        async with client.pipeline(transaction=False) as pipe:
+            async with pipe.watch("a"):
+                pipe.set("a", "1")
+            after = pipe.get("a")
+        assert await after == "1"
+
+    async def test_watch_context_manager_releases_connection_on_error(self, client: Redis[str]):
+        await client.set("a", "0")
+        in_use = client.connection_pool.statistics.in_use_connections
+        with pytest.raises(RuntimeError, match="after watch"):
+            async with client.pipeline(transaction=False) as pipe:
+                async with pipe.watch("a"):
+                    pipe.set("a", "1")
+                raise RuntimeError("after watch")
+        assert client.connection_pool.statistics.in_use_connections == in_use
+        assert await client.get("a") == "1"
+
+    async def test_watch_context_manager_rejects_watch_after_commands(self, client: Redis[str]):
+        await client.set("a", "0")
+        with pytest.raises(WatchError, match="after pipeline commands"):
+            async with client.pipeline() as pipe:
+                pipe.get("a")
+                async with pipe.watch("a"):
+                    pass
+
+    async def test_watch_context_manager_rejects_nested_watch_in_watches_pipeline(
+        self, client: Redis[str]
+    ):
+        await client.set("a", "0")
+        in_use = client.connection_pool.statistics.in_use_connections
+        with pytest.raises(WatchError, match="already watches keys"):
+            async with client.pipeline(watches=["a"]) as pipe, pipe.watch("b"):
+                pass
+        assert client.connection_pool.statistics.in_use_connections == in_use
+
+    async def test_pipeline_restored_public_attributes(self, client: Redis[str]):
+        pipe = client.pipeline()
+        assert pipe.timeout is None
+        assert pipe.type_adapter is client.type_adapter
+        assert pipe.cache is None
 
     async def test_exec_error_in_no_transaction_pipeline(self, client: Redis[str]):
         await client.set("a", "1")
@@ -244,8 +345,92 @@ class TestPipeline:
         assert await client.get("c") == "4"
 
 
+@targets("redis_basic")
+@pytest.mark.parametrize("use_parent", [True, False])
+class TestPipelineClientContexts:
+    async def test_replication(self, client: Redis[str], use_parent: bool):
+        pipe = client.pipeline(watches=["a"])
+        source = client if use_parent else pipe.client
+        with source.ensure_replication(1, 20):
+            async with pipe:
+                with pytest.raises(ReplicationError):
+                    await pipe.client.set("b", 1)
+
+    async def test_persistence(self, client: Redis[str], use_parent: bool):
+        with (
+            client.ensure_persistence(1, 1, 20),
+            pytest.raises((PersistenceError, ResponseError)) as error,
+        ):
+            await client.set("a", 1)
+        async with client.pipeline() as pipe:
+            source = client if use_parent else pipe.client
+            with source.ensure_persistence(1, 1, 20), pytest.raises(type(error.value)):
+                await pipe.client.set("a", 1)
+
+    async def test_ignore_replies(self, client: Redis[str], use_parent: bool):
+        async with client.pipeline() as pipe:
+            source = client if use_parent else pipe.client
+            with source.ignore_replies():
+                assert await pipe.client.set("a", 1) is None
+            assert await pipe.client.get("a") == "1"
+
+
 @targets("redis_basic", "dragonfly", "valkey")
-class TestPipelineConnectionRelease:
+class TestPipelineConnection:
+    async def test_pipeline_client_outside_context(self, client: Redis[str]):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        pipe = client.pipeline()
+        bound = pipe.client
+        with pytest.raises(RuntimeError, match="outside the pipeline context"):
+            await bound.get("a")
+        async with pipe:
+            await bound.get("a")
+        with pytest.raises(RuntimeError, match="outside the pipeline context"):
+            await bound.get("a")
+        assert pool.statistics.in_use_connections == in_use
+
+    async def test_pipeline_exit_during_checkout(self, client: Redis[str], monkeypatch):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        get_connection = pool.get_connection
+        started, resume = Event(), Event()
+
+        async def delayed_checkout():
+            started.set()
+            await resume.wait()
+            return await get_connection()
+
+        async def read():
+            with pytest.raises(RuntimeError, match="exited during connection checkout"):
+                await pipe.client.get("a")
+
+        monkeypatch.setattr(pool, "get_connection", delayed_checkout)
+        async with create_task_group() as tasks:
+            async with client.pipeline() as pipe:
+                tasks.start_soon(read)
+                await started.wait()
+            resume.set()
+        assert pool.statistics.in_use_connections == in_use
+
+    async def test_concurrent_pipe_client_checkouts(self, client: Redis[str], monkeypatch):
+        pool = client.connection_pool
+        in_use = pool.statistics.in_use_connections
+        get_connection = pool.get_connection
+        checkouts = 0
+
+        async def delayed_checkout():
+            nonlocal checkouts
+            checkouts += 1
+            await checkpoint()  # Let the other task attempt acquisition too.
+            return await get_connection()
+
+        monkeypatch.setattr(pool, "get_connection", delayed_checkout)
+        async with client.pipeline(transaction=False) as pipe:
+            await gather(pipe.client.get("a"), pipe.client.get("a"))
+        assert checkouts == 1
+        assert pool.statistics.in_use_connections == in_use
+
     @pytest.mark.parametrize("transaction", [False, True])
     async def test_pipeline_exit_no_exceptions(self, client: Redis[str], transaction: bool):
         await client.set("a", "0")
@@ -275,10 +460,9 @@ class TestPipelineConnectionRelease:
 
         in_use = client.connection_pool.statistics.in_use_connections
         with pytest.raises(RuntimeError, match="body error"):
-            async with client.pipeline(transaction=transaction) as pipe:
-                async with pipe.watch("a"):
-                    assert client.connection_pool.statistics.in_use_connections == in_use + 1
-                    raise RuntimeError("body error")
+            async with client.pipeline(transaction=transaction, watches=["a"]):
+                assert client.connection_pool.statistics.in_use_connections == in_use + 1
+                raise RuntimeError("body error")
 
         assert client.connection_pool.statistics.in_use_connections == in_use
 
@@ -288,11 +472,10 @@ class TestPipelineConnectionRelease:
 
         in_use = client.connection_pool.statistics.in_use_connections
         with pytest.raises(WatchError):
-            async with client.pipeline(transaction=transaction) as pipe:
-                async with pipe.watch("a"):
-                    assert client.connection_pool.statistics.in_use_connections == in_use + 1
-                    await client.set("a", "-1")
-                    pipe.set("a", "1")
+            async with client.pipeline(transaction=transaction, watches=["a"]) as pipe:
+                assert client.connection_pool.statistics.in_use_connections == in_use + 1
+                await client.set("a", "-1")
+                pipe.set("a", "1")
 
         assert client.connection_pool.statistics.in_use_connections == in_use
 
@@ -315,29 +498,41 @@ class TestPipelineConnectionRelease:
         await client.set("a", "0")
 
         with pytest.raises(RuntimeError):
-            async with client.pipeline() as pipe:
-                async with pipe.watch("a"):
-                    raise RuntimeError
+            async with client.pipeline(watches=["a"]):
+                raise RuntimeError
 
         await client.set("a", "-1")
+
         async with client.pipeline() as pipe:
             pipe.set("a", "1")
 
     async def test_commands_after_watch_form_separate_batch(self, client: Redis[str]):
         await client.set("a", "0")
+
+        async with client.pipeline(transaction=False, watches=["a"]) as pipe:
+            pipe.set("a", "1")
+
         async with client.pipeline(transaction=False) as pipe:
-            async with pipe.watch("a"):
-                pipe.set("a", "1")
             after = pipe.get("a")
+
         assert await after == "1"
 
     async def test_outer_body_error_after_successful_watch(self, client: Redis[str]):
         await client.set("a", "0")
         in_use = client.connection_pool.statistics.in_use_connections
+        async with client.pipeline(transaction=False, watches=["a"]) as pipe:
+            pipe.set("a", "1")
         with pytest.raises(RuntimeError, match="after watch"):
-            async with client.pipeline(transaction=False) as pipe:
-                async with pipe.watch("a"):
-                    pipe.set("a", "1")
+            async with client.pipeline(transaction=False):
                 raise RuntimeError("after watch")
         assert client.connection_pool.statistics.in_use_connections == in_use
         assert await client.get("a") == "1"
+
+    @pytest.mark.parametrize("client_arguments", [{"max_connections": 1}])
+    async def test_pipeline_client_cmds(self, client: Redis[str], client_arguments: dict[str, int]):
+        client.connection_pool.timeout = 1
+
+        await client.set("a", "0")
+        async with client.pipeline(transaction=False, watches=["a"]) as pipe:
+            value = await pipe.client.get("a")
+            pipe.set("a", int(value) + 1)
