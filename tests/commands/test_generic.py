@@ -211,8 +211,7 @@ class TestGeneric:
         await client.delete(["a"])
         assert await client.restore(
             "a",
-            datetime.datetime.now(datetime.timezone.utc)
-            + datetime.timedelta(minutes=1, milliseconds=1000),
+            datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=1, milliseconds=1000),
             dumped,
             absttl=True,
         )
@@ -438,7 +437,7 @@ class TestGeneric:
         assert 0 < await client.ttl("a") <= 61
 
     async def test_expireat_conditional(self, client, _s):
-        at = datetime.datetime.now(datetime.timezone.utc)
+        at = datetime.datetime.now(datetime.UTC)
         await client.set("a", "foo")
         assert await client.expireat("a", at + datetime.timedelta(seconds=10), PureToken.NX)
         assert not await client.expireat("a", at + datetime.timedelta(seconds=10), PureToken.NX)
@@ -447,7 +446,7 @@ class TestGeneric:
         assert await client.expireat("a", at + datetime.timedelta(seconds=19), PureToken.LT)
 
     async def test_expiretime(self, client, _s):
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         await client.set("a", "foo")
         await client.set("b", "foo")
 
@@ -455,9 +454,7 @@ class TestGeneric:
             await client.expiretime("c")
         with pytest.raises(DataError):
             await client.expiretime("b")
-        set_time = datetime.datetime(
-            now.year + 1, now.month, 1, 0, 0, 1, 1000, tzinfo=datetime.timezone.utc
-        )
+        set_time = datetime.datetime(now.year + 1, now.month, 1, 0, 0, 1, 1000, tzinfo=datetime.UTC)
         await client.pexpireat("a", set_time)
         expire_time = await client.expiretime("a")
         assert set_time.replace(microsecond=0) == expire_time
@@ -506,7 +503,7 @@ class TestGeneric:
         assert 0 < await client.pttl("a") <= 61000
 
     async def test_pexpireat_conditional(self, client, _s):
-        at = datetime.datetime.now(datetime.timezone.utc)
+        at = datetime.datetime.now(datetime.UTC)
         await client.set("a", "foo")
         assert await client.pexpireat("a", at + datetime.timedelta(seconds=10), PureToken.NX)
         assert not await client.pexpireat("a", at + datetime.timedelta(seconds=10), PureToken.NX)
@@ -515,7 +512,7 @@ class TestGeneric:
         assert await client.pexpireat("a", at + datetime.timedelta(seconds=19), PureToken.LT)
 
     async def test_pexpiretime(self, client, _s):
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         await client.set("a", "foo")
         await client.set("b", "foo")
 
@@ -523,9 +520,7 @@ class TestGeneric:
             await client.expiretime("c")
         with pytest.raises(DataError):
             await client.expiretime("b")
-        set_time = datetime.datetime(
-            now.year + 1, now.month, 1, 0, 0, 1, 1000, tzinfo=datetime.timezone.utc
-        )
+        set_time = datetime.datetime(now.year + 1, now.month, 1, 0, 0, 1, 1000, tzinfo=datetime.UTC)
         await client.pexpireat("a", set_time)
         expire_time = await client.pexpiretime("a")
         assert set_time == expire_time

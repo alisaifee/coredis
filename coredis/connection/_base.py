@@ -20,10 +20,10 @@ from anyio import (
     create_memory_object_stream,
     create_task_group,
     fail_after,
+    get_cancelled_exc_class,
 )
 from anyio.abc import ByteStream, TaskGroup, TaskStatus
 from anyio.lowlevel import checkpoint
-from exceptiongroup import BaseExceptionGroup, catch
 
 import coredis
 from coredis._packer import Packer
@@ -388,17 +388,12 @@ class BaseConnection(TelemetryAttributeProvider):
         if self._task_group:
             raise RuntimeError("Connection cannot be reused")
 
-        def handle_errors(error: BaseExceptionGroup) -> None:
-            # TODO: change _last_error to use the whole exception group
-            #  once python 3.10 support is dropped and the library
-            #  consistently uses exception groups
-            self._last_error = self._last_error or error.exceptions[-1]
-
+        cancelled = False
         try:
             self.stream = await self._connect()
             self.statistics.connected()
             try:
-                with catch({Exception: handle_errors}):
+                try:
                     async with (
                         self.stream,
                         self._write_buffer_in,
@@ -418,6 +413,14 @@ class BaseConnection(TelemetryAttributeProvider):
                         # exception after this line and before the task is marked
                         # as started.
                         task_status.started()
+                except* Exception as errors:  # noqa: BLE001
+                    # Preserve the specific Redis error for handshake failures and pending requests.
+                    self._last_error = self._last_error or errors.exceptions[-1]
+                    if self._ready:
+                        logger.info("Connection closed unexpectedly!", exc_info=True)
+            except get_cancelled_exc_class():
+                cancelled = True
+                raise
             finally:
                 disconnect_exc = self._last_error or ConnectionError("Connection lost!")
                 self._parser.on_disconnect()
@@ -429,10 +432,8 @@ class BaseConnection(TelemetryAttributeProvider):
                     # If a connection had successfully been established (including handshake)
                     # errors should no longer be raised and it is the responsibility of the
                     # downstream to ensure that `is_connected` is tested before using a connection
-                    if self._last_error:
-                        logger.info("Connection closed unexpectedly!", exc_info=True)
                     self._ready = False
-                else:
+                elif not cancelled:
                     # If a RedisError (raised ourselves) has resulted in an exception
                     # before a connection was completely established raise that.
                     # This is due to known handshake errors.

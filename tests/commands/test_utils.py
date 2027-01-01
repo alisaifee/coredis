@@ -16,7 +16,7 @@ class TestNormalizedTime:
     def test_aware_utc(self):
         # 2012-12-12 12:00:00 UTC. The previous mktime(timetuple()) path dropped
         # tzinfo and treated the wall clock as local time.
-        dt = datetime.datetime(2012, 12, 12, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        dt = datetime.datetime(2012, 12, 12, 12, 0, 0, tzinfo=datetime.UTC)
         assert normalized_time_seconds(dt) == 1_355_313_600
         assert normalized_time_milliseconds(dt) == 1_355_313_600_000
 
@@ -28,5 +28,5 @@ class TestNormalizedTime:
         assert normalized_time_milliseconds(dt) == 1_355_293_800_500
 
     def test_aware_subsecond_milliseconds(self):
-        dt = datetime.datetime(2012, 12, 12, 12, 0, 0, 123_456, tzinfo=datetime.timezone.utc)
+        dt = datetime.datetime(2012, 12, 12, 12, 0, 0, 123_456, tzinfo=datetime.UTC)
         assert normalized_time_milliseconds(dt) == 1_355_313_600_123

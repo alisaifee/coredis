@@ -4,10 +4,9 @@ import functools
 import inspect
 import itertools
 import weakref
-from typing import Any, cast, get_args, overload
+from typing import Any, Self, cast, get_args, overload
 
 from deprecated.sphinx import versionadded
-from typing_extensions import Self
 
 from coredis._utils import EncodingInsensitiveDict, nativestr
 from coredis.commands.request import CommandRequest, CommandResponseT

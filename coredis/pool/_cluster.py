@@ -281,6 +281,8 @@ class ClusterConnectionPool(BaseConnectionPool[ClusterConnection]):
         try:
             if connection.usable:
                 self._node_pool(connection.location).put_nowait(connection)
+            else:
+                self._node_pool(connection.location).append_nowait(None)
         except QueueFull:
             pass
 
@@ -367,7 +369,7 @@ class ClusterConnectionPool(BaseConnectionPool[ClusterConnection]):
                 connection.invalidate()
             try:
                 connection = await self._make_node_connection(node)
-            except Exception:
+            except BaseException:
                 self._node_pool(location).append_nowait(None)
                 raise
 

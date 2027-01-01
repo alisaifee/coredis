@@ -5,11 +5,10 @@ import contextvars
 import random
 import warnings
 from ssl import SSLContext
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import TYPE_CHECKING, Any, ClassVar, cast, overload
 
 from anyio import AsyncContextManagerMixin, sleep
 from deprecated.sphinx import versionadded
-from exceptiongroup import catch
 from packaging.version import InvalidVersion, Version
 
 from coredis._telemetry import get_telemetry_provider
@@ -81,6 +80,7 @@ R = TypeVar("R")
 RedisT = TypeVar("RedisT", bound="Redis[Any]")
 
 if TYPE_CHECKING:
+    import coredis.patterns.himport
     import coredis.patterns.pipeline
     from coredis.patterns.lock import Lock
     from coredis.patterns.streams import Consumer, GroupConsumer, StreamParameters
@@ -93,6 +93,9 @@ class Client(
     SentinelCommands[AnyStr],
     Generic[AnyStr],
 ):
+    #: True when connection-local Redis commands are safe on this surface.
+    connection_scoped_commands: ClassVar[bool] = False
+
     connection_pool: BaseConnectionPool[Any]
     decode_responses: bool
     encoding: str
@@ -992,6 +995,22 @@ class Redis(Client[AnyStr]):
             if not released:
                 pool.release(connection)
 
+    def himport(
+        self, fieldset: StringT, fields: Parameters[StringT]
+    ) -> coredis.patterns.himport.HashImport[AnyStr]:
+        """
+        Return a :class:`~coredis.patterns.himport.HashImport` context manager for
+        writing many hashes that share the same field names.
+
+        :param fieldset: name identifying the field layout in Redis
+        :param fields: field names, in order, matching the values passed to
+         :meth:`~coredis.patterns.himport.HashImport.add`
+        :return: A :class:`~coredis.patterns.himport.HashImport` context manager
+        """
+        from coredis.patterns.himport import HashImport
+
+        return HashImport(self, fieldset, fields)
+
     @overload
     def decoding(
         self, mode: Literal[False], encoding: str | None = None
@@ -1164,11 +1183,12 @@ class Redis(Client[AnyStr]):
         if not watches:
             raise RuntimeError("Required at least one key to watch during a transaction")
 
-        msg = "Caught WatchError in transaction, retrying..."
         while True:
-            with catch({WatchError: lambda _: logger.warning(msg)}):
-                async with self.pipeline(watches=watches) as pipe:
+            try:
+                async with self.pipeline(transaction=False, watches=watches):
                     return await func(pipe)
+            except* WatchError:
+                logger.warning("Caught WatchError in transaction, retrying...")
             if watch_delay:
                 await sleep(watch_delay)
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import anyio
 import pytest
-from exceptiongroup import catch
 
 from coredis import PureToken
 from coredis.client.basic import Redis
@@ -148,14 +147,12 @@ class TestConnection:
 
             unblocked = False
 
-            def unblocked_raised(_):
-                nonlocal unblocked
-                unblocked = True
-
-            with catch({UnblockedError: unblocked_raised}):
+            try:
                 async with anyio.create_task_group() as tg:
                     tg.start_soon(blocking)
                     tg.start_soon(unblock)
+            except* UnblockedError:
+                unblocked = True
             assert unblocked
             assert not await client.client_unblock(client_id, PureToken.ERROR)
 

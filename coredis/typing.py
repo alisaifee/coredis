@@ -62,10 +62,10 @@ else:
     else:
         from beartype.bite import infer_hint
 
+from typing import NotRequired, Self
+
 from beartype.door import is_bearable, is_subhint
 from typing_extensions import (
-    NotRequired,
-    Self,
     TypedDict,
     TypeIs,
     Unpack,
