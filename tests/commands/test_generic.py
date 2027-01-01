@@ -581,6 +581,79 @@ class TestGeneric:
         for key in keys:
             assert await client.get(key) is None
 
+    @pytest.mark.min_server_version("8.12.0")
+    @pytest.mark.novalkey
+    async def test_bless_set_get_clear(self, client, _s):
+        await client.set("a", 1)
+        assert await client.bless_get("a") == ()
+        assert await client.bless_set("a", PureToken.NO_EVICT) is True
+        assert await client.bless_set("a") is False
+        assert await client.bless_get("a") == (_s("NO-EVICT"),)
+        assert await client.bless_clear("a", PureToken.NO_EVICT) is True
+        assert await client.bless_clear("a") is False
+        assert await client.bless_get("a") == ()
+
+    @pytest.mark.min_server_version("8.12.0")
+    @pytest.mark.novalkey
+    async def test_bless_missing_key(self, client):
+        with pytest.raises(ResponseError, match="no such key"):
+            await client.bless_get("a")
+        with pytest.raises(ResponseError, match="no such key"):
+            await client.bless_set("a")
+        with pytest.raises(ResponseError, match="no such key"):
+            await client.bless_clear("a")
+
+    @pytest.mark.min_server_version("8.12.0")
+    @pytest.mark.novalkey
+    @pytest.mark.nocluster
+    async def test_bless_scan(self, client, _s):
+        await client.mset({"a": 1, "b": 2, "c": 3})
+        assert await client.bless_scan(0) == (0, ())
+        await client.bless_set("a")
+        await client.bless_set("b")
+        cursor, keys = await client.bless_scan(0, PureToken.NO_EVICT)
+        assert cursor == 0
+        assert set(keys) == {_s("a"), _s("b")}
+
+        found = set()
+        while True:
+            cursor, page = await client.bless_scan(cursor, count=1)
+            found.update(page)
+            if cursor == 0:
+                break
+        assert found == {_s("a"), _s("b")}
+
+    @pytest.mark.min_server_version("8.12.0")
+    @pytest.mark.clusteronly
+    async def test_bless_scan_cluster(self, client, _s):
+        await client.mset({"a{key}": 1, "b{key}": 2, "c{key}": 3})
+        await client.bless_set("a{key}")
+        await client.bless_set("b{key}")
+        with pytest.raises(NotImplementedError, match="must be routed to a slot explicitly"):
+            await client.bless_scan(0)
+        cursor, keys = await client.bless_scan(0).route("a{key}")
+        assert cursor == 0
+        assert set(keys) == {_s("a{key}"), _s("b{key}")}
+        await client.bless_clear("a{key}")
+        assert await client.bless_scan(0).route("b{key}") == (0, (_s("b{key}"),))
+
+    @pytest.mark.min_server_version("8.12.0")
+    @pytest.mark.novalkey
+    async def test_bless_scan_iter(self, client, _s):
+        await client.set("unprotected", 1)
+        assert [key async for key in client.bless_scan_iter()] == []
+
+        keys = [f"key-{i}" for i in range(32)]
+        for key in keys:
+            await client.set(key, 1)
+            await client.bless_set(key)
+
+        expected = {_s(key) for key in keys}
+        assert {key async for key in client.bless_scan_iter()} == expected
+        assert {
+            key async for key in client.bless_scan_iter(PureToken.NO_EVICT, count=1)
+        } == expected
+
     @pytest.mark.nocluster
     async def test_scan(self, client, _s):
         await client.set("a", "1")

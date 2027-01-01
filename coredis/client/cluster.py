@@ -44,6 +44,7 @@ from coredis.retry import (
     ExponentialBackoffRetryPolicy,
     RetryPolicy,
 )
+from coredis.tokens import PureToken
 from coredis.typing import (
     AnyStr,
     AsyncGenerator,
@@ -1228,6 +1229,18 @@ class RedisCluster(
             return Consumer(
                 self, streams, buffer_size=buffer_size, timeout=timeout, **stream_parameters
             )
+
+    @versionadded(version="6.10.0")
+    async def bless_scan_iter(
+        self,
+        flag: Literal[PureToken.NO_EVICT] = PureToken.NO_EVICT,
+        count: int | None = None,
+    ) -> AsyncIterator[AnyStr]:
+        """Iterate over keys with the given protection flag on every primary."""
+        for node in self.primaries:
+            async with node:
+                async for key in node.bless_scan_iter(flag, count=count):
+                    yield key
 
     async def scan_iter(
         self,

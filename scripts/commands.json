@@ -2266,6 +2266,278 @@
             "readonly"
         ]
     },
+    "BITRANGEINTARRAY": {
+        "summary": "Returns the offsets of the set or clear bits in a range of a bitmap.",
+        "since": "8.12.0",
+        "group": "bitmap",
+        "complexity": "O(N + M) where N is the number of bytes in the range for a string, or the number of bitmap containers in the range (and of runs of set bits in it, with ZEROS), and M is the number of returned integers. With LIMIT, the scan stops after count matches, or after completing their last byte in BYTE units.",
+        "acl_categories": [
+            "@read",
+            "@bitmap",
+            "@slow"
+        ],
+        "arity": -4,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true,
+                "access": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "start",
+                "type": "integer",
+                "display_text": "start"
+            },
+            {
+                "name": "end",
+                "type": "integer",
+                "display_text": "end"
+            },
+            {
+                "name": "unit",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "byte",
+                        "type": "pure-token",
+                        "display_text": "byte",
+                        "token": "BYTE"
+                    },
+                    {
+                        "name": "bit",
+                        "type": "pure-token",
+                        "display_text": "bit",
+                        "token": "BIT"
+                    }
+                ]
+            },
+            {
+                "name": "count",
+                "type": "integer",
+                "display_text": "count",
+                "token": "LIMIT",
+                "optional": true
+            },
+            {
+                "name": "zeros",
+                "type": "pure-token",
+                "display_text": "zeros",
+                "token": "ZEROS",
+                "optional": true
+            }
+        ],
+        "command_flags": [
+            "readonly"
+        ]
+    },
+    "BLESS": {
+        "summary": "A container for key-blessing commands.",
+        "since": "8.12.0",
+        "group": "generic",
+        "complexity": "Depends on subcommand.",
+        "acl_categories": [
+            "@slow"
+        ],
+        "arity": -2
+    },
+    "BLESS CLEAR": {
+        "summary": "Removes protection flags from a key.",
+        "since": "8.12.0",
+        "group": "generic",
+        "complexity": "O(1)",
+        "acl_categories": [
+            "@write",
+            "@fast",
+            "@dangerous"
+        ],
+        "arity": 4,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "no-evict",
+                "type": "pure-token",
+                "display_text": "no-evict",
+                "token": "NO-EVICT"
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "BLESS GET": {
+        "summary": "Returns the active protection flags of a key.",
+        "since": "8.12.0",
+        "group": "generic",
+        "complexity": "O(1).",
+        "acl_categories": [
+            "@keyspace",
+            "@fast"
+        ],
+        "arity": 3,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            }
+        ],
+        "command_flags": [
+            "fast"
+        ]
+    },
+    "BLESS SCAN": {
+        "summary": "Incrementally iterates the blessed keys of the current database that carry the given flag.",
+        "since": "8.12.0",
+        "group": "generic",
+        "complexity": "O(1) for every call. O(N) for a complete iteration, where N is the number of blessed keys.",
+        "acl_categories": [
+            "@keyspace",
+            "@slow"
+        ],
+        "arity": -4,
+        "arguments": [
+            {
+                "name": "cursor",
+                "type": "integer",
+                "display_text": "cursor"
+            },
+            {
+                "name": "no-evict",
+                "type": "pure-token",
+                "display_text": "no-evict",
+                "token": "NO-EVICT"
+            },
+            {
+                "name": "count",
+                "type": "integer",
+                "display_text": "count",
+                "token": "COUNT",
+                "optional": true
+            }
+        ],
+        "hints": [
+            "nondeterministic_output",
+            "request_policy:special",
+            "response_policy:special"
+        ]
+    },
+    "BLESS SET": {
+        "summary": "Adds protection flags to a key against memory pressure.",
+        "since": "8.12.0",
+        "group": "generic",
+        "complexity": "O(1)",
+        "acl_categories": [
+            "@write",
+            "@fast",
+            "@dangerous"
+        ],
+        "arity": 4,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "no-evict",
+                "type": "pure-token",
+                "display_text": "no-evict",
+                "token": "NO-EVICT"
+            }
+        ],
+        "command_flags": [
+            "write",
+            "denyoom",
+            "fast"
+        ]
+    },
     "BLMOVE": {
         "summary": "Pops an element from a list, pushes it to another list and returns it. Blocks until an element is available otherwise. Deletes the list if the last element was moved.",
         "since": "6.2.0",
@@ -2817,6 +3089,107 @@
         ],
         "doc_flags": [
             "deprecated"
+        ]
+    },
+    "BZMOVE": {
+        "summary": "Moves highest- or lowest-scoring members from one sorted set to another, preserving scores. Blocks until a member is available otherwise. Deletes the source sorted set if the last member was moved.",
+        "since": "8.12.0",
+        "group": "sorted-set",
+        "complexity": "O(K*(log(N)+log(M))) where K is the number of moved members and N and M are the source and destination sizes.",
+        "acl_categories": [
+            "@write",
+            "@sortedset",
+            "@slow",
+            "@blocking"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "access": true,
+                "delete": true
+            },
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "source",
+                "type": "key",
+                "display_text": "source",
+                "key_spec_index": 0
+            },
+            {
+                "name": "destination",
+                "type": "key",
+                "display_text": "destination",
+                "key_spec_index": 1
+            },
+            {
+                "name": "where",
+                "type": "oneof",
+                "arguments": [
+                    {
+                        "name": "min",
+                        "type": "pure-token",
+                        "display_text": "min",
+                        "token": "MIN"
+                    },
+                    {
+                        "name": "max",
+                        "type": "pure-token",
+                        "display_text": "max",
+                        "token": "MAX"
+                    }
+                ]
+            },
+            {
+                "name": "timeout",
+                "type": "double",
+                "display_text": "timeout"
+            },
+            {
+                "name": "count",
+                "type": "integer",
+                "display_text": "count",
+                "token": "COUNT",
+                "optional": true
+            }
+        ],
+        "command_flags": [
+            "write",
+            "denyoom",
+            "blocking"
         ]
     },
     "BZMPOP": {
@@ -14476,7 +14849,7 @@
         ]
     },
     "READWRITE": {
-        "summary": "Enables read-write queries for a connection to a Reids Cluster replica node.",
+        "summary": "Enables read-write queries for a connection to a Redis Cluster replica node.",
         "since": "3.0.0",
         "group": "cluster",
         "complexity": "O(1)",
@@ -15254,6 +15627,125 @@
                 "type": "string",
                 "display_text": "member",
                 "multiple": true
+            }
+        ],
+        "command_flags": [
+            "write",
+            "denyoom",
+            "fast"
+        ]
+    },
+    "SADDEX": {
+        "summary": "Add one or more members to a given set key, and optionally set their expiration.",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of members being added.",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "mnx",
+                        "type": "pure-token",
+                        "display_text": "mnx",
+                        "token": "MNX"
+                    },
+                    {
+                        "name": "mxx",
+                        "type": "pure-token",
+                        "display_text": "mxx",
+                        "token": "MXX"
+                    }
+                ]
+            },
+            {
+                "name": "expiration",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "seconds",
+                        "type": "integer",
+                        "display_text": "seconds",
+                        "token": "EX"
+                    },
+                    {
+                        "name": "milliseconds",
+                        "type": "integer",
+                        "display_text": "milliseconds",
+                        "token": "PX"
+                    },
+                    {
+                        "name": "unix-time-seconds",
+                        "type": "unix-time",
+                        "display_text": "unix-time-seconds",
+                        "token": "EXAT"
+                    },
+                    {
+                        "name": "unix-time-milliseconds",
+                        "type": "unix-time",
+                        "display_text": "unix-time-milliseconds",
+                        "token": "PXAT"
+                    },
+                    {
+                        "name": "keepttl",
+                        "type": "pure-token",
+                        "display_text": "keepttl",
+                        "token": "KEEPTTL"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
             }
         ],
         "command_flags": [
@@ -16151,6 +16643,264 @@
             "denyoom"
         ]
     },
+    "SEXPIRE": {
+        "summary": "Set expiry for set member using relative time to expire (seconds)",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -6,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "seconds",
+                "type": "integer",
+                "display_text": "seconds"
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "nx",
+                        "type": "pure-token",
+                        "display_text": "nx",
+                        "token": "NX"
+                    },
+                    {
+                        "name": "xx",
+                        "type": "pure-token",
+                        "display_text": "xx",
+                        "token": "XX"
+                    },
+                    {
+                        "name": "gt",
+                        "type": "pure-token",
+                        "display_text": "gt",
+                        "token": "GT"
+                    },
+                    {
+                        "name": "lt",
+                        "type": "pure-token",
+                        "display_text": "lt",
+                        "token": "LT"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "SEXPIREAT": {
+        "summary": "Set expiry for set member using an absolute Unix timestamp (seconds)",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -6,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "unix-time-seconds",
+                "type": "unix-time",
+                "display_text": "unix-time-seconds"
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "nx",
+                        "type": "pure-token",
+                        "display_text": "nx",
+                        "token": "NX"
+                    },
+                    {
+                        "name": "xx",
+                        "type": "pure-token",
+                        "display_text": "xx",
+                        "token": "XX"
+                    },
+                    {
+                        "name": "gt",
+                        "type": "pure-token",
+                        "display_text": "gt",
+                        "token": "GT"
+                    },
+                    {
+                        "name": "lt",
+                        "type": "pure-token",
+                        "display_text": "lt",
+                        "token": "LT"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "SEXPIRETIME": {
+        "summary": "Returns the expiration time of a set member as a Unix timestamp, in seconds.",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@read",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true,
+                "access": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "readonly",
+            "fast"
+        ]
+    },
     "SHUTDOWN": {
         "summary": "Synchronously saves the database(s) to disk and shuts down the Redis server.",
         "since": "1.0.0",
@@ -16530,7 +17280,7 @@
             ],
             [
                 "8.10.0",
-                "Added original command argument count to the reply."
+                "Added original command argument count and estimated CPU time to the reply."
             ]
         ],
         "acl_categories": [
@@ -17050,6 +17800,326 @@
             "movablekeys"
         ]
     },
+    "SPERSIST": {
+        "summary": "Removes the expiration time for each specified member",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "SPEXPIRE": {
+        "summary": "Set expiry for set member using relative time to expire (milliseconds)",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -6,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "milliseconds",
+                "type": "integer",
+                "display_text": "milliseconds"
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "nx",
+                        "type": "pure-token",
+                        "display_text": "nx",
+                        "token": "NX"
+                    },
+                    {
+                        "name": "xx",
+                        "type": "pure-token",
+                        "display_text": "xx",
+                        "token": "XX"
+                    },
+                    {
+                        "name": "gt",
+                        "type": "pure-token",
+                        "display_text": "gt",
+                        "token": "GT"
+                    },
+                    {
+                        "name": "lt",
+                        "type": "pure-token",
+                        "display_text": "lt",
+                        "token": "LT"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "SPEXPIREAT": {
+        "summary": "Set expiry for set member using an absolute Unix timestamp (milliseconds)",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@write",
+            "@set",
+            "@fast"
+        ],
+        "arity": -6,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "unix-time-milliseconds",
+                "type": "unix-time",
+                "display_text": "unix-time-milliseconds"
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "nx",
+                        "type": "pure-token",
+                        "display_text": "nx",
+                        "token": "NX"
+                    },
+                    {
+                        "name": "xx",
+                        "type": "pure-token",
+                        "display_text": "xx",
+                        "token": "XX"
+                    },
+                    {
+                        "name": "gt",
+                        "type": "pure-token",
+                        "display_text": "gt",
+                        "token": "GT"
+                    },
+                    {
+                        "name": "lt",
+                        "type": "pure-token",
+                        "display_text": "lt",
+                        "token": "LT"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "fast"
+        ]
+    },
+    "SPEXPIRETIME": {
+        "summary": "Returns the expiration time of a set member as a Unix timestamp, in msec.",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@read",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true,
+                "access": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "readonly",
+            "fast"
+        ]
+    },
     "SPOP": {
         "summary": "Returns one or more random members from a set after removing them. Deletes the set if the last member was popped.",
         "since": "1.0.0",
@@ -17105,6 +18175,71 @@
         ],
         "command_flags": [
             "write",
+            "fast"
+        ],
+        "hints": [
+            "nondeterministic_output"
+        ]
+    },
+    "SPTTL": {
+        "summary": "Returns the TTL in milliseconds of a set member.",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@read",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true,
+                "access": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "readonly",
             "fast"
         ],
         "hints": [
@@ -17425,6 +18560,71 @@
         "command_flags": [
             "readonly",
             "fast"
+        ]
+    },
+    "STTL": {
+        "summary": "Returns the TTL in seconds of a set member.",
+        "since": "8.12.0",
+        "group": "set",
+        "complexity": "O(N) where N is the number of specified members",
+        "acl_categories": [
+            "@read",
+            "@set",
+            "@fast"
+        ],
+        "arity": -5,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RO": true,
+                "access": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "key",
+                "type": "key",
+                "display_text": "key",
+                "key_spec_index": 0
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "nummembers",
+                        "type": "integer",
+                        "display_text": "nummembers"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "readonly",
+            "fast"
+        ],
+        "hints": [
+            "nondeterministic_output"
         ]
     },
     "SUBSCRIBE": {
@@ -21144,6 +22344,228 @@
         "command_flags": [
             "readonly",
             "fast"
+        ]
+    },
+    "ZMOVE": {
+        "summary": "Moves highest- or lowest-scoring members, or a score range of members, from one sorted set to another, preserving scores. Deletes the source sorted set if the last member was moved.",
+        "since": "8.12.0",
+        "group": "sorted-set",
+        "complexity": "O(log(N) + K*(log(N)+log(M))) where N and M are the source and destination sizes and K is the number of moved members.",
+        "acl_categories": [
+            "@write",
+            "@sortedset",
+            "@slow"
+        ],
+        "arity": -4,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "access": true,
+                "delete": true
+            },
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "source",
+                "type": "key",
+                "display_text": "source",
+                "key_spec_index": 0
+            },
+            {
+                "name": "destination",
+                "type": "key",
+                "display_text": "destination",
+                "key_spec_index": 1
+            },
+            {
+                "name": "selection",
+                "type": "oneof",
+                "arguments": [
+                    {
+                        "name": "min",
+                        "type": "pure-token",
+                        "display_text": "min",
+                        "token": "MIN"
+                    },
+                    {
+                        "name": "max",
+                        "type": "pure-token",
+                        "display_text": "max",
+                        "token": "MAX"
+                    },
+                    {
+                        "name": "score-range",
+                        "type": "block",
+                        "arguments": [
+                            {
+                                "name": "byscore",
+                                "type": "pure-token",
+                                "display_text": "byscore",
+                                "token": "BYSCORE"
+                            },
+                            {
+                                "name": "score-min",
+                                "type": "double",
+                                "display_text": "score-min"
+                            },
+                            {
+                                "name": "score-max",
+                                "type": "double",
+                                "display_text": "score-max"
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "count",
+                "type": "integer",
+                "display_text": "count",
+                "token": "COUNT",
+                "optional": true
+            }
+        ],
+        "command_flags": [
+            "write",
+            "denyoom"
+        ]
+    },
+    "ZMOVEMEMBER": {
+        "summary": "Moves specified members from one sorted set to another, preserving scores. Can restrict moves to members absent from or present in the destination. Deletes the source sorted set if the last member was moved.",
+        "since": "8.12.0",
+        "group": "sorted-set",
+        "complexity": "O(K*(log(N)+log(M))) where K is the number of given members and N and M are the source and destination sizes.",
+        "acl_categories": [
+            "@write",
+            "@sortedset",
+            "@slow"
+        ],
+        "arity": -6,
+        "key_specs": [
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 1
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "access": true,
+                "delete": true
+            },
+            {
+                "begin_search": {
+                    "type": "index",
+                    "spec": {
+                        "index": 2
+                    }
+                },
+                "find_keys": {
+                    "type": "range",
+                    "spec": {
+                        "lastkey": 0,
+                        "keystep": 1,
+                        "limit": 0
+                    }
+                },
+                "RW": true,
+                "update": true
+            }
+        ],
+        "arguments": [
+            {
+                "name": "source",
+                "type": "key",
+                "display_text": "source",
+                "key_spec_index": 0
+            },
+            {
+                "name": "destination",
+                "type": "key",
+                "display_text": "destination",
+                "key_spec_index": 1
+            },
+            {
+                "name": "condition",
+                "type": "oneof",
+                "optional": true,
+                "arguments": [
+                    {
+                        "name": "nx",
+                        "type": "pure-token",
+                        "display_text": "nx",
+                        "token": "NX"
+                    },
+                    {
+                        "name": "xx",
+                        "type": "pure-token",
+                        "display_text": "xx",
+                        "token": "XX"
+                    }
+                ]
+            },
+            {
+                "name": "members",
+                "type": "block",
+                "token": "MEMBERS",
+                "arguments": [
+                    {
+                        "name": "num-members",
+                        "type": "integer",
+                        "display_text": "num-members"
+                    },
+                    {
+                        "name": "member",
+                        "type": "string",
+                        "display_text": "member",
+                        "multiple": true
+                    }
+                ]
+            }
+        ],
+        "command_flags": [
+            "write",
+            "denyoom"
         ]
     },
     "ZMPOP": {

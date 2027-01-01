@@ -322,6 +322,11 @@ class CommandName(bytes, enum.Enum):
     PEXPIRETIME = b"PEXPIRETIME"  # Since redis: 7.0.0
     SORT_RO = b"SORT_RO"  # Since redis: 7.0.0
     WAITAOF = b"WAITAOF"  # Since redis: 7.2.0
+    BLESS = b"BLESS"
+    BLESS_CLEAR = b"BLESS CLEAR"
+    BLESS_GET = b"BLESS GET"
+    BLESS_SCAN = b"BLESS SCAN"
+    BLESS_SET = b"BLESS SET"
 
     #: Commands for transactions
     EXEC = b"EXEC"  # Since redis: 1.2.0
