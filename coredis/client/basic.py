@@ -1185,7 +1185,7 @@ class Redis(Client[AnyStr]):
 
         while True:
             try:
-                async with self.pipeline(transaction=False, watches=watches):
+                async with self.pipeline(transaction=False, watches=watches) as pipe:
                     return await func(pipe)
             except* WatchError:
                 logger.warning("Caught WatchError in transaction, retrying...")
